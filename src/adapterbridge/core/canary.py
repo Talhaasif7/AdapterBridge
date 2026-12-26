@@ -39,5 +39,5 @@ def execute_canary_probe(checkpoint_path: str, epsilon: float = 1e-8) -> CanaryR
         shown = ", ".join(bad[:5]) + (f" and {len(bad) - 5} more" if len(bad) > 5 else "")
         message = f"{len(bad)} of {len(norms)} layers have a zero or non-finite update: {shown}"
         return CanaryResult(status="failed", message=message, layer_norms=norms)
-    message = f"All {len(norms)} layers have a non-zero update (smallest ||ΔW||_F = {min(norms.values()):.3e})."
+    message = f"No layer's update is zero (layers: {len(norms)}, smallest ||ΔW||_F = {min(norms.values()):.3e})."
     return CanaryResult(status="passed", message=message, layer_norms=norms)

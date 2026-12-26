@@ -5,8 +5,10 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from rich.console import Console
 from typer.testing import CliRunner
 
+from adapterbridge import cli
 from adapterbridge.cli import app
 from adapterbridge.core.chain_format import (
     array_sha256,
@@ -230,7 +232,7 @@ def test_cli(tmp_path):
     make_chain(tmp_path / "chain")
     chain, out = str(tmp_path / "chain"), str(tmp_path / "out")
     result = run(app, ["analyze", "--path", chain], env={"COLUMNS": "200"})
-    assert result.exit_code == 0 and "energy@16" in result.output, result.output
+    assert result.exit_code == 0 and "k=16" in result.output, result.output
     result = run(app, ["analyze", "--path", chain, "--format", "json"])
     assert len(json.loads(result.output)["layers"]) == 2
     args = ["compile", "--chain", chain, "--dst", out, "--target", "vllm@0.36.0"]
@@ -241,3 +243,13 @@ def test_cli(tmp_path):
     assert Path(out).is_dir()
     assert run(app, [*args, "--rank", "8", "--tol", "0.1"]).exit_code == 2
     assert run(app, ["compile", "--chain", out, "--dst", str(tmp_path / "x"), "--target", "vllm"]).exit_code == 2
+
+
+def test_tables_do_not_cut_names_or_links(monkeypatch):
+    """At 100 columns, layer names used to end in 'model.layers.0.…' and links to the engine source in 'cre…'."""
+    monkeypatch.setattr(cli, "console", Console(width=100))
+    sample = str(Path(__file__).parents[1] / "examples/sample_adapter")
+    output = run(app, ["analyze", "--path", sample]).output
+    assert "…" not in output and "q_proj" in output and "v_proj" in output
+    output = run(app, ["check", "--path", sample, "--target", "ollama"]).output
+    assert "https://" in output and "…" not in output

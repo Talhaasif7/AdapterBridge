@@ -2,10 +2,18 @@
 
 import importlib.util
 import re
+import shlex
+import shutil
 import sys
 from pathlib import Path
 
 import pytest
+from rich.console import Console
+from typer.testing import CliRunner
+
+from adapterbridge import cli
+from adapterbridge.core.lineage import scan_checkpoint
+from adapterbridge.core.remapper import rename_tensors
 
 ROOT = Path(__file__).resolve().parents[1]
 PAGES = [
@@ -66,11 +74,8 @@ def test_the_readme_quickstart_runs(tmp_path, monkeypatch):
     """Runs the README's code as written, except that the model is a tiny random one on disk."""
     torch = pytest.importorskip("torch")
     transformers = pytest.importorskip("transformers")
-    from typer.testing import CliRunner
-
-    from adapterbridge.cli import app
-
-    python, shell = re.findall(r"```(?:python|bash)\n(.*?)```", (ROOT / "README.md").read_text("utf-8"), re.S)[1:3]
+    page = (ROOT / "README.md").read_text("utf-8").split("### With a real model")[1]
+    python, shell = re.findall(r"```(?:python|bash)\n(.*?)```", page, re.S)[:2]
     monkeypatch.chdir(tmp_path)
     config = transformers.Qwen2Config(
         vocab_size=32, hidden_size=16, intermediate_size=16, num_hidden_layers=1,
@@ -85,8 +90,57 @@ def test_the_readme_quickstart_runs(tmp_path, monkeypatch):
     commands = [line for line in shell.replace("\\\n", " ").splitlines() if line.startswith("adapterbridge ")]
     assert [c.split()[1] for c in commands] == ["compile", "check"]
     for command in commands:
-        result = CliRunner().invoke(app, command.split("#")[0].split()[1:])
+        result = CliRunner().invoke(cli.app, command.split("#")[0].split()[1:])
         assert result.exit_code == 0, result.output
+
+
+def words(text):
+    """What a reader sees, without table borders and with decimals blanked: their last digits depend on the machine."""
+    return re.sub(r"\d+\.\d+(e[-+]\d+)?", "#", re.sub(r"[│┌┐└┘├┤┬┴┼─]", " ", text)).split()
+
+
+@pytest.mark.parametrize("page", ["README.md", "docs/guide.md"])
+def test_the_commands_print_what_the_page_shows(page, tmp_path, monkeypatch, capsys):
+    """Runs every console block of the page in order, in one folder, as a reader would."""
+    pytest.importorskip("torch")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(cli, "console", Console(width=100))
+    for name in ("my-adapter", "old-adapter"):
+        shutil.copytree(ROOT / "examples/sample_adapter", name)
+    names = scan_checkpoint("my-adapter").tensor_manifest
+    rename_tensors(
+        Path("old-adapter/adapter_model.safetensors"), {k: k.removeprefix("base_model.model.") for k in names}
+    )
+
+    text = (ROOT / page).read_text("utf-8")
+    chain_script = re.search(
+        r"```python\n(import torch\nfrom torch import nn.*?)```", (ROOT / "README.md").read_text("utf-8"), re.S
+    )[1]
+    scripts = {"train_chain.py": chain_script}
+    if lora := re.search(r"```python\n(config = .*?\n)```", text):
+        scripts["train_lora.py"] = re.sub(r"config = .*\n", lora[1], chain_script).replace(
+            'save("chain")', 'save("lora")'
+        )
+
+    blocks = re.findall(r"```console\n\$ (.*?)\n(.*?)```", text, re.S)
+    assert len(blocks) >= 6
+    for command, shown in blocks:
+        program, *arguments = shlex.split(command)
+        if program == "python":
+            exec(scripts[arguments[0]], {})
+            printed = capsys.readouterr().out
+        else:
+            printed = CliRunner().invoke(cli.app, arguments).output
+        assert words(printed) == words(shown), command
+
+
+def test_links_to_headings_exist():
+    """Links such as #train-compile-serve, by GitHub's rule for heading names."""
+    for page, pattern in (("docs/guide.md", r"\]\(#(.*?)\)"), ("README.md", r"adapterbridge#(.*?)\)")):
+        text = (ROOT / page).read_text("utf-8")
+        headings = {re.sub(r"[^\w\- ]", "", h.lower()).replace(" ", "-") for h in re.findall(r"^#+ (.*)$", text, re.M)}
+        links = set(re.findall(pattern, text))
+        assert links and links <= headings
 
 
 def test_the_examples_run(capsys):

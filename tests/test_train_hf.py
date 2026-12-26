@@ -2,6 +2,8 @@
 # ruff: noqa: E402
 
 import json
+import re
+from pathlib import Path
 
 import pytest
 
@@ -100,3 +102,12 @@ def test_trainer_and_chain_must_be_at_the_same_step(tmp_path):
         trainer(fresh, Chain(fresh, config()), tmp_path / "b", 8).train(
             resume_from_checkpoint=str(tmp_path / "a" / "checkpoint-4")
         )
+
+
+def test_the_guides_trainer_example_runs(tmp_path, monkeypatch):
+    guide = (Path(__file__).parents[1] / "docs/guide.md").read_text("utf-8")
+    code = next(c for c in re.findall(r"```python\n(.*?)```", guide, re.S) if "ChainCallback" in c)
+    assert "max_steps=500" in code
+    monkeypatch.chdir(tmp_path)
+    exec(code.replace("max_steps=500", "max_steps=2"), {"model": tiny_llama(), "train_dataset": ROWS})
+    assert analyze("run/chain").overall.frobenius_norm > 0

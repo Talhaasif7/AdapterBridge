@@ -78,7 +78,7 @@ def check(
     if format == "text":
         table = Table(title=escape(f"{path} -> {report.target_engine}"))
         for column in ("Severity", "Code", "Message"):
-            table.add_column(column)
+            table.add_column(column, overflow="fold")
         for issue in report.issues:
             colour = COLOURS[issue.severity]
             label = issue.severity.value.upper() + (" (unverified)" if issue.status == "unverified" else "")
@@ -124,10 +124,13 @@ def fix(
             report = AdapterInspector(src, target).run_diagnostics()
         else:
             for op in plan.operations:
-                renamed = op.action == RemediationAction.REMAP_TENSOR_KEY
-                detail = f"{len(op.details['key_map'])} tensors" if renamed else op.details["base_model"]
-                console.print(f"{op.action.value}: {escape(detail)}")
-            console.print(f"Wrote {escape(plan.output_path)}")
+                if op.action == RemediationAction.REMAP_TENSOR_KEY:
+                    console.print(f"Restored the names of {len(op.details['key_map'])} tensors.")
+                elif op.action == RemediationAction.SET_BASE_MODEL:
+                    console.print(f"Set the base model to {escape(op.details['base_model'])}.")
+                else:
+                    console.print(f"Added a Modelfile for {escape(op.details['base_model'])}.")
+            console.print(f"Wrote {escape(plan.output_path)}.")
             report = AdapterInspector(plan.output_path, target).run_diagnostics()
     for issue in report.errors:
         console.print(f"[red]Not fixed:[/] {issue.code}: {escape(issue.message)}")
@@ -170,7 +173,7 @@ def analyze(
         return
     longest = max(len(layer.singular_values) for layer in result.layers)
     ranks = [2**i for i in range(longest.bit_length()) if 2**i < longest][-6:]
-    table = Table(title=escape(path), caption="energy@k: share of the squared Frobenius norm kept at rank k")
+    table = Table(title=escape(path), caption="k=...: share of the squared Frobenius norm kept at rank k")
     for column in (
         "Layer",
         "Shape",
@@ -178,9 +181,9 @@ def analyze(
         "Spectral",
         "Stable rank",
         "Eff. rank",
-        *(f"energy@{k}" for k in ranks),
+        *(f"k={k}" for k in ranks),
     ):
-        table.add_column(column)
+        table.add_column(column, overflow="fold")
 
     def row(s: Spectrum) -> list[str]:
         shape = f"{s.shape[0]}x{s.shape[1]}" if s.shape else ""

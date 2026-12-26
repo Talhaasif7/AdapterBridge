@@ -4,7 +4,7 @@
 
 ```yaml
 - uses: actions/checkout@v4
-- uses: Talhaasif7/adapterbridge@v0.3.0
+- uses: Talhaasif7/adapterbridge@v0.3.1
   with:
     checkpoint-path: adapters/my-lora
     target-engine: vllm@0.36.0
@@ -23,7 +23,7 @@ The step fails if the adapter has errors. Warnings do not fail it.
 ```yaml
 repos:
   - repo: https://github.com/Talhaasif7/adapterbridge
-    rev: v0.3.0
+    rev: v0.3.1
     hooks:
       - id: adapterbridge-check
         args: ["--path", "adapters/my-lora", "--target", "vllm@0.36.0"]

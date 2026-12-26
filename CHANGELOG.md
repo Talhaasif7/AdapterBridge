@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.1 (2026-12-26)
+
+- New [user guide](docs/guide.md): every step, setting and error message in plain words. The README now starts from what you want to do, and has
+  a complete example that runs in seconds. The test suite runs every command shown and compares the output.
+- `analyze` and `check` no longer cut long layer names and source links in their tables. `fix` says in words what it changed.
+
 ## 0.3.0 (2026-12-26)
 
 ### If you used `fix` in 0.2.0, read this

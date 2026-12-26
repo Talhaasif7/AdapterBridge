@@ -7,7 +7,7 @@ authors:
     given-names: Talha
 repository-code: https://github.com/Talhaasif7/adapterbridge
 license: Apache-2.0
-version: 0.3.0
+version: 0.3.1
 references:
   - type: article
     title: "Randomized Asymmetric Chain of LoRA: The First Meaningful Theoretical Framework for Low-Rank Adaptation"

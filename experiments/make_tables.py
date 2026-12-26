@@ -236,7 +236,8 @@ def front_results() -> str:
         x for x in ranks["results"]["summary"] if (x["method"], x["r"], x["T"]) == ("RAC-LoRA, frozen B", 1, 50)
     )
     return (
-        f"MNIST, the papers' setting: a small network trained on digits 0-4, then fine-tuned on 5-9 with rank 1. Accuracy in percent, {seeds} seeds. "
+        text
+        + f"MNIST, the papers' setting: a small network trained on digits 0-4, then fine-tuned on 5-9 with rank 1. Accuracy in percent, {seeds} seeds. "
         "LoRA, COLA and RAC-LoRA start from a random B and a zero A, the better of their two variants.\n\n"
         + table(["Method", "ours, mean ± std", "RAC-LoRA paper", "Bernoulli-LoRA paper"], rows)
         + f"\n![Accuracy and weight error against the rank of the compiled adapter]({RAW}/experiments/results/serving_rank.png)\n\n"
