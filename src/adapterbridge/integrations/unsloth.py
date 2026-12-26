@@ -1,6 +1,7 @@
 """Unsloth integration export hook for AdapterBridge compatibility verification."""
 
-from typing import Any, Dict, Optional
+from typing import Any
+
 from adapterbridge.core.inspector import AdapterInspector
 
 
@@ -8,7 +9,7 @@ def verify_unsloth_export(
     checkpoint_dir: str,
     target_engine: str = "vllm",
     raise_on_error: bool = False,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Verify saved Unsloth adapter checkpoint against target inference runtime (e.g. vLLM or SGLang).
 
     Usage in Unsloth export workflow:
@@ -28,8 +29,6 @@ def verify_unsloth_export(
     }
 
     if not report.is_compatible and raise_on_error:
-        raise ValueError(
-            f"Unsloth export verification failed for target engine '{target_engine}': {report.summary}"
-        )
+        raise ValueError(f"Unsloth export verification failed for target engine '{target_engine}': {report.summary}")
 
     return result

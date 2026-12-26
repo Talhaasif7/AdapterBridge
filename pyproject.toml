@@ -4,12 +4,12 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "adapterbridge"
-version = "0.2.0"
-
-description = "LoRA Checkpoint & Config Compatibility Engine for Enterprise Inference Runtimes"
+dynamic = ["version"]
+description = "Check, analyse and compile LoRA adapters and LoRA chains for inference engines"
 readme = "README.md"
-authors = [{ name = "AdapterBridge Team" }]
-requires-python = ">=3.9"
+authors = [{ name = "Talha Asif" }]
+license = { text = "Apache-2.0" }
+requires-python = ">=3.10"
 classifiers = [
     "Programming Language :: Python :: 3",
     "License :: OSI Approved :: Apache Software License",
@@ -17,35 +17,57 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
 ]
 dependencies = [
+    "numpy>=1.24",
     "pydantic>=2.7.0",
     "typer>=0.12.0",
     "rich>=13.7.0",
     "safetensors>=0.4.0",
     "jinja2>=3.1.0",
-    "huggingface-hub>=0.20.0",
 ]
 
 [project.optional-dependencies]
-verify = [
-    "torch>=2.0.0",
+train = [
+    "torch>=2.2",
 ]
 dev = [
     "pytest>=8.0.0",
+    "ruff>=0.8",
+    "mypy>=1.13",
 ]
+
+[project.urls]
+Homepage = "https://github.com/Talhaasif7/adapterbridge"
+Issues = "https://github.com/Talhaasif7/adapterbridge/issues"
 
 [project.scripts]
 adapterbridge = "adapterbridge.cli:app"
 
-[project.entry-points."adapterbridge.targets"]
-vllm = "adapterbridge.targets.vllm:VLLMTargetProfile"
-sglang = "adapterbridge.targets.sglang:SGLangTargetProfile"
-ollama = "adapterbridge.targets.ollama:OllamaTargetProfile"
-tensorrt = "adapterbridge.targets.tensorrt:TensorRTTargetProfile"
+[tool.setuptools.dynamic]
+version = { attr = "adapterbridge.version.__version__" }
+
+[tool.setuptools.package-data]
+adapterbridge = ["rules/*.json", "py.typed"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.pytest.ini_options]
-pythonpath = ["src"]
+pythonpath = ["src", "tests"]
 testpaths = ["tests"]
+addopts = "--import-mode=importlib"
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "RUF"]
+ignore = ["B008", "RUF001", "RUF002", "RUF003"]
+
+[tool.mypy]
+packages = ["adapterbridge"]
+mypy_path = "src"
+python_version = "3.10"
+disallow_untyped_defs = true
+ignore_missing_imports = true
 
