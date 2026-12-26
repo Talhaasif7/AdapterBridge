@@ -1,100 +1,91 @@
-"""Direct chat-completion round-trip simulation engine and prompt formatting verifier."""
+"""Render a chat template on a short conversation and look for common mistakes."""
 
 import re
-from typing import Any, Dict, List, Optional
-from jinja2 import Environment, TemplateSyntaxError
+from typing import Any
+
 from pydantic import BaseModel, Field
+
+from adapterbridge.utils.jinja_sandbox import TemplateRenderError, render_sandboxed
+
+DEFAULT_TEST_MESSAGES = [
+    {"role": "system", "content": "You are a helpful assistant."},
+    {"role": "user", "content": "Hello, world!"},
+]
+
+# (opening token, closing token, whether the generation prompt may leave it open)
+_PAIRS = [
+    ("<|im_start|>", "<|im_end|>", True),
+    ("<|start_header_id|>", "<|end_header_id|>", False),
+    ("<|start_header_id|>", "<|eot_id|>", True),
+    ("[INST]", "[/INST]", False),
+]
+_FAMILIES = {"ChatML": "<|im_start|>", "Llama 3": "<|start_header_id|>", "Mistral": "[INST]"}
 
 
 class ChatRoundTripResult(BaseModel):
-    """Diagnostic output of chat template rendering and tokenization verification."""
+    """Outcome of rendering a chat template."""
 
     success: bool
     rendered_prompt: str = ""
-    issues: List[str] = Field(default_factory=list)
+    issues: list[str] = Field(default_factory=list)
     has_delimiter_leakage: bool = False
     has_double_bos: bool = False
     has_system_truncation: bool = False
 
 
-DEFAULT_TEST_MESSAGES: List[Dict[str, str]] = [
-    {"role": "system", "content": "You are a helpful assistant."},
-    {"role": "user", "content": "Hello, world!"},
-]
+def _delimiter_problems(prompt: str) -> list[str]:
+    problems = []
+    for opening, closing, may_stay_open in _PAIRS:
+        is_open = False
+        for token in re.findall(f"{re.escape(opening)}|{re.escape(closing)}", prompt):
+            if (token == opening) == is_open:
+                problems.append(f"{token} where {closing if is_open else opening} was expected")
+                break
+            is_open = not is_open
+        else:
+            if is_open and not may_stay_open:
+                problems.append(f"{opening} is never closed by {closing}")
+    families = [name for name, token in _FAMILIES.items() if token in prompt]
+    if len(families) > 1:
+        problems.append(f"control tokens from different formats are mixed: {', '.join(families)}")
+    return problems
 
 
 def execute_chat_roundtrip_test(
     template_str: str,
-    messages: Optional[List[Dict[str, str]]] = None,
+    messages: list[dict[str, str]] | None = None,
     bos_token: str = "<s>",
     eos_token: str = "</s>",
 ) -> ChatRoundTripResult:
-    """Render chat template with test messages payload and check for subtle tokenization artifacts."""
-    test_msgs = messages or DEFAULT_TEST_MESSAGES
-    issues: List[str] = []
-    has_delimiter_leakage = False
-    has_double_bos = False
-    has_system_truncation = False
-    rendered = ""
-
+    """Render `template_str` in a sandbox and check the rendered prompt."""
     if not template_str or not template_str.strip():
-        return ChatRoundTripResult(
-            success=False,
-            rendered_prompt="",
-            issues=["Chat template string is empty or missing."],
-        )
-
+        return ChatRoundTripResult(success=False, issues=["The chat template is empty."])
+    test_messages = messages or DEFAULT_TEST_MESSAGES
+    context: dict[str, Any] = {"messages": test_messages, "bos_token": bos_token, "eos_token": eos_token}
     try:
-        env = Environment(autoescape=False)
-        tpl = env.from_string(template_str)
-        rendered = tpl.render(
-            messages=test_msgs,
-            add_generation_prompt=True,
-            bos_token=bos_token,
-            eos_token=eos_token,
-            raise_exception=lambda msg: (_ for _ in ()).throw(RuntimeError(msg)),
-        )
-    except Exception as e:
-        return ChatRoundTripResult(
-            success=False,
-            rendered_prompt="",
-            issues=[f"Jinja2 template rendering execution failed: {str(e)}"],
-        )
+        prompt = render_sandboxed(template_str, add_generation_prompt=True, **context)
+        without_generation = render_sandboxed(template_str, add_generation_prompt=False, **context)
+    except TemplateRenderError as e:
+        return ChatRoundTripResult(success=False, issues=[f"The chat template failed to render: {e}"])
 
-    # 1. Double-BOS check
-    if rendered.startswith("<s><s>") or rendered.startswith("<|begin_of_text|><|begin_of_text|>"):
-        has_double_bos = True
-        issues.append("Double-BOS token injection detected at start of prompt (e.g., '<s><s>' or '<|begin_of_text|><|begin_of_text|>').")
-
-    # 2. System prompt truncation check
-    sys_content = next((m["content"] for m in test_msgs if m["role"] == "system"), None)
-    if sys_content and sys_content not in rendered:
-        has_system_truncation = True
-        issues.append(f"System instruction content ('{sys_content}') was truncated or missing in rendered output.")
-
-    # 3. Delimiter leakage check
-    raw_user_content = next((m["content"] for m in test_msgs if m["role"] == "user"), "")
-    # Detect unescaped or dangling delimiters
-    dangling_delimiters = [
-        delim for delim in ["<|im_end|>", "<|im_start|>", "<|eot_id|>", "[INST]", "[/INST]"]
-        if delim in raw_user_content  # Should not leak raw delimiters inside payload
-    ]
-    if dangling_delimiters:
-        has_delimiter_leakage = True
-        issues.append(f"Raw delimiter leakage detected in user message content: {dangling_delimiters}.")
-
-    # 4. Generation prompt check
-    if not (rendered.rstrip().endswith("assistant\n") or rendered.rstrip().endswith("[/INST]") or rendered.rstrip().endswith("<|start_header_id|>assistant<|end_header_id|>\n\n")):
-        if "add_generation_prompt" in template_str and not rendered.endswith("\n"):
-            issues.append("Rendered prompt lacks trailing newline or generation marker for completion suffix.")
-
-    success = len(issues) == 0
-
+    issues = []
+    double_bos = any(prompt.startswith(bos * 2) for bos in {bos_token, "<s>", "<|begin_of_text|>"} if bos)
+    if double_bos:
+        issues.append("The prompt starts with two BOS tokens.")
+    system = next((m["content"] for m in test_messages if m["role"] == "system"), None)
+    truncated = system is not None and system not in prompt
+    if truncated:
+        issues.append("The system message is missing from the prompt.")
+    leaks = _delimiter_problems(prompt)
+    if leaks:
+        issues.append(f"Unbalanced or mixed control tokens in the prompt: {'; '.join(leaks)}.")
+    if "add_generation_prompt" in template_str and prompt == without_generation:
+        issues.append("The template mentions add_generation_prompt but it changes nothing.")
     return ChatRoundTripResult(
-        success=success,
-        rendered_prompt=rendered,
+        success=not issues,
+        rendered_prompt=prompt,
         issues=issues,
-        has_delimiter_leakage=has_delimiter_leakage,
-        has_double_bos=has_double_bos,
-        has_system_truncation=has_system_truncation,
+        has_delimiter_leakage=bool(leaks),
+        has_double_bos=double_bos,
+        has_system_truncation=truncated,
     )

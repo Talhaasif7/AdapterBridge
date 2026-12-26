@@ -1,89 +1,102 @@
-"""Checkpoint inspection scanner and metadata lineage resolution."""
+"""Scan an adapter directory into a manifest, reading headers only."""
 
 import json
-import os
-from typing import Dict
+import math
+from pathlib import Path
+from typing import Any
+
+from safetensors import SafetensorError, safe_open
+
+from adapterbridge.core.factors import ADAPTER_CONFIG, ADAPTER_WEIGHTS, layer_scale, split_factor_key
 from adapterbridge.models.manifest import CheckpointManifest, TensorMetadata
-from adapterbridge.utils.safetensors_io import extract_tensor_headers
+
+
+def extract_tensor_headers(file_path: str | Path) -> dict[str, TensorMetadata]:
+    """Read names, shapes and dtypes from a safetensors file."""
+    headers = {}
+    with safe_open(str(file_path), framework="np") as f:
+        for key in f.keys():  # noqa: SIM118 (safe_open is not a dict)
+            part = f.get_slice(key)
+            shape = list(part.get_shape())
+            headers[key] = TensorMetadata(
+                name=key, shape=shape, dtype=str(part.get_dtype()), n_elements=math.prod(shape)
+            )
+    return headers
+
+
+def _read_json(path: Path, errors: list[str]) -> dict[str, Any]:
+    try:
+        data = json.loads(path.read_text("utf-8"))
+    except (OSError, ValueError) as e:
+        errors.append(f"{path.name} cannot be read: {e}")
+        return {}
+    if not isinstance(data, dict):
+        errors.append(f"{path.name} is not a JSON object")
+        return {}
+    return data
+
+
+def _check_shapes(config: dict[str, Any], headers: dict[str, TensorMetadata], errors: list[str]) -> None:
+    sides: dict[str, dict[str, list[int]]] = {}
+    for key, meta in headers.items():
+        if (split := split_factor_key(key)) is not None:
+            sides.setdefault(split[0], {})[split[1]] = meta.shape
+    if not sides:
+        errors.append(f"{ADAPTER_WEIGHTS} contains no LoRA factors")
+    for module, shapes in sides.items():
+        if set(shapes) != {"A", "B"}:
+            errors.append(f"{module} has only lora_{next(iter(shapes))}")
+            continue
+        if len(shapes["A"]) != 2 or len(shapes["B"]) != 2:
+            continue  # convolution or stacked MoE factors: the rank axis is layout-specific
+        rank, _ = layer_scale(config, module)
+        if shapes["A"][0] != rank or shapes["B"][1] != rank:
+            errors.append(f"{module}: factors {shapes['B']} x {shapes['A']} do not match the configured rank {rank}")
 
 
 def scan_checkpoint(checkpoint_path: str) -> CheckpointManifest:
-    """Inspect a local checkpoint directory and construct an immutable CheckpointManifest."""
-    if not os.path.exists(checkpoint_path):
-        return CheckpointManifest(
-            checkpoint_path=checkpoint_path,
-            is_adapter=False,
-            has_config=False,
-            has_tokenizer=False,
-            has_chat_template=False,
-            tensor_manifest={},
-            validation_errors=[f"Checkpoint path '{checkpoint_path}' does not exist."],
+    """Inspect a local adapter directory. Problems go into `validation_errors`, never ignored."""
+    path = Path(checkpoint_path)
+    errors: list[str] = []
+    if not path.is_dir():
+        errors.append(f"Checkpoint path '{checkpoint_path}' does not exist or is not a directory")
+        return CheckpointManifest(checkpoint_path=checkpoint_path, validation_errors=errors)
+
+    files = sorted(p.name for p in path.iterdir() if p.is_file())
+    config: dict[str, Any] = {}
+    if ADAPTER_CONFIG in files:
+        config = _read_json(path / ADAPTER_CONFIG, errors)
+        if config and not all(isinstance(config.get(k), int | float) and config[k] > 0 for k in ("r", "lora_alpha")):
+            errors.append(f"{ADAPTER_CONFIG} needs positive numbers for r and lora_alpha")
+    else:
+        errors.append(f"{ADAPTER_CONFIG} is missing")
+
+    headers: dict[str, TensorMetadata] = {}
+    if ADAPTER_WEIGHTS in files:
+        try:
+            headers = extract_tensor_headers(path / ADAPTER_WEIGHTS)
+        except (SafetensorError, OSError) as e:
+            errors.append(f"{ADAPTER_WEIGHTS} cannot be read: {e}")
+        if headers and config and not errors:
+            _check_shapes(config, headers, errors)
+    elif "adapter_model.bin" in files:
+        errors.append(
+            f"adapter_model.bin is a pickle file and is not inspected; re-save the adapter as {ADAPTER_WEIGHTS}"
         )
+    else:
+        errors.append(f"{ADAPTER_WEIGHTS} is missing")
 
-    adapter_config_path = os.path.join(checkpoint_path, "adapter_config.json")
-    config_path = os.path.join(checkpoint_path, "config.json")
-    tok_config_path = os.path.join(checkpoint_path, "tokenizer_config.json")
-    tok_json_path = os.path.join(checkpoint_path, "tokenizer.json")
-
-    is_adapter = os.path.exists(adapter_config_path)
-    has_config = os.path.exists(config_path)
-    has_tokenizer = os.path.exists(tok_config_path) or os.path.exists(tok_json_path)
-
-    base_model_id = None
-    adapter_type = "lora"
-    lora_r = None
-    lora_alpha = None
-    target_modules = []
-
-    if is_adapter:
-        try:
-            with open(adapter_config_path, "r", encoding="utf-8") as f:
-                ac_data = json.load(f)
-                base_model_id = ac_data.get("base_model_name_or_path")
-                adapter_type = ac_data.get("peft_type", "lora").lower()
-                lora_r = ac_data.get("r")
-                lora_alpha = ac_data.get("lora_alpha")
-                t_mods = ac_data.get("target_modules", [])
-                if isinstance(t_mods, list):
-                    target_modules = t_mods
-                elif isinstance(t_mods, str):
-                    target_modules = [t_mods]
-        except Exception:
-            pass
-
-    has_chat_template = False
-    chat_template_str = None
-    if os.path.exists(tok_config_path):
-        try:
-            with open(tok_config_path, "r", encoding="utf-8") as f:
-                tc_data = json.load(f)
-                if "chat_template" in tc_data and tc_data["chat_template"]:
-                    has_chat_template = True
-                    chat_template_str = str(tc_data["chat_template"])
-        except Exception:
-            pass
-
-    tensor_manifest: Dict[str, TensorMetadata] = {}
-    for root, _, files in os.walk(checkpoint_path):
-        for file in files:
-            if file.endswith(".safetensors"):
-                full_path = os.path.join(root, file)
-                headers = extract_tensor_headers(full_path)
-                tensor_manifest.update(headers)
-
-    manifest = CheckpointManifest(
+    template = None
+    if "tokenizer_config.json" in files:
+        value = _read_json(path / "tokenizer_config.json", errors).get("chat_template")
+        template = value if isinstance(value, str) else None
+    if "chat_template.jinja" in files:
+        template = (path / "chat_template.jinja").read_text("utf-8")
+    return CheckpointManifest(
         checkpoint_path=checkpoint_path,
-        is_adapter=is_adapter,
-        base_model_id=base_model_id,
-        adapter_type=adapter_type,
-        lora_r=lora_r,
-        lora_alpha=lora_alpha,
-        target_modules=target_modules,
-        has_config=has_config,
-        has_tokenizer=has_tokenizer,
-        has_chat_template=has_chat_template,
-        chat_template_str=chat_template_str,
-        tensor_manifest=tensor_manifest,
-        validation_errors=[],
+        adapter_config=config,
+        files=files,
+        chat_template_str=template,
+        tensor_manifest=headers,
+        validation_errors=errors,
     )
-    return manifest

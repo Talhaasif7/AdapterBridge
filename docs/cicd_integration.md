@@ -1,63 +1,43 @@
-# CI/CD & MLOps Integration Guide
+# Using the check in pipelines
 
-Integrate **AdapterBridge** into CI/CD pipelines, pre-commit hooks, and Kubernetes model registries.
-
----
-
-## 1. GitHub Actions Integration
-
-Use our composite GitHub Action in `.github/workflows/adapterbridge.yml`:
+## GitHub Actions
 
 ```yaml
-name: Checkpoint Pre-Flight Check
-
-on:
-  pull_request:
-    paths:
-      - 'adapters/**'
-
-jobs:
-  validate:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Run AdapterBridge Check
-        uses: ./.github/actions/adapterbridge-check
-        with:
-          path: './adapters/my-lora'
-          target: 'vllm'
-          format: 'sarif'
-          output: 'adapterbridge-results.sarif'
-
-      - name: Upload SARIF Report
-        uses: github/codeql-action/upload-sarif@v3
-        with:
-          sarif_file: 'adapterbridge-results.sarif'
+- uses: actions/checkout@v4
+- uses: Talhaasif7/adapterbridge@v0.3.0
+  with:
+    checkpoint-path: adapters/my-lora
+    target-engine: vllm@0.36.0
+    format: sarif                    # optional: text, json, sarif or pr-comment
+    output: adapterbridge.sarif      # optional
+- uses: github/codeql-action/upload-sarif@v3
+  if: always()
+  with:
+    sarif_file: adapterbridge.sarif
 ```
 
----
+The step fails if the adapter has errors. Warnings do not fail it.
 
-## 2. Git Pre-Commit Hook Integration
-
-Add to your repository's `.pre-commit-config.yaml`:
+## pre-commit
 
 ```yaml
 repos:
-  - repo: https://github.com/adapterbridge/adapterbridge
-    rev: v0.1.0
+  - repo: https://github.com/Talhaasif7/adapterbridge
+    rev: v0.3.0
     hooks:
       - id: adapterbridge-check
-        args: ["--path", "./adapters/my-lora", "--target", "vllm"]
+        args: ["--path", "adapters/my-lora", "--target", "vllm@0.36.0"]
 ```
 
----
+## Docker and Kubernetes
 
-## 3. Kubernetes / Containerized Admission Gate
-
-Run AdapterBridge inside your Kubernetes cluster or MLOps pipeline using our lightweight Docker container:
+No image is published. Build your own:
 
 ```bash
-docker run --rm -v $(pwd)/checkpoint:/workspace/checkpoint \
-  adapterbridge:latest check --path /workspace/checkpoint --target vllm
+docker build -t adapterbridge .
+docker run --rm -v "$PWD/adapter:/workspace/adapter" adapterbridge check --path adapter --target vllm@0.36.0
 ```
+
+As an init container, use the entry point `adapterbridge-init` with the environment variables `ADAPTER_PATH`, `TARGET_ENGINE` and `AUTO_FIX`.
+The pod starts only if the adapter passes. Unless `AUTO_FIX` is `false`, a failing adapter is repaired into
+`$ADAPTER_PATH-repaired`, and that copy must pass. Your server has to load the repaired folder.

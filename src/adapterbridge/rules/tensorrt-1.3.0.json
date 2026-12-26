@@ -1,0 +1,29 @@
+{
+  "engine": "tensorrt",
+  "version": "1.3.0",
+  "commit": "c66df86d8aab46949d25e072edce20a541f7aea6",
+  "source_root": "https://github.com/NVIDIA/TensorRT-LLM/blob/v1.3.0/",
+  "supports_adapters": true,
+  "rank_choices": null,
+  "rank_flag": "LoraConfig.max_lora_rank",
+  "rank_default": 64,
+  "rank_source": "tensorrt_llm/_torch/peft/lora/config.py#L82-L87",
+  "rules": [
+    {
+      "check": "embedding_lora",
+      "code": "TRT_EMBEDDING_LORA_DROPPED",
+      "severity": "error",
+      "status": "verified",
+      "source": "tensorrt_llm/_torch/peft/lora/loaders.py#L109-L113",
+      "message": "TensorRT-LLM silently skips LoRA factors on embed_tokens and lm_head."
+    },
+    {
+      "check": "alpha_pattern",
+      "code": "TRT_ALPHA_PATTERN_IGNORED",
+      "severity": "error",
+      "status": "verified",
+      "source": "tensorrt_llm/_torch/peft/lora/manager.py#L812-L815",
+      "message": "TensorRT-LLM scales every layer with the global lora_alpha, so layers covered by alpha_pattern are mis-scaled."
+    }
+  ]
+}

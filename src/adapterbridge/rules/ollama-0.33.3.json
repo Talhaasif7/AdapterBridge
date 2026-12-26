@@ -1,0 +1,53 @@
+{
+  "engine": "ollama",
+  "version": "0.33.3",
+  "commit": "b79067b0db7417f20108363bc22adb97f35c966a",
+  "source_root": "https://github.com/ollama/ollama/blob/v0.33.3/",
+  "supports_adapters": true,
+  "rank_choices": null,
+  "rank_flag": null,
+  "rank_default": null,
+  "rank_source": null,
+  "rules": [
+    {
+      "check": "always",
+      "code": "OLLAMA_BASE_ARCHITECTURE",
+      "severity": "warning",
+      "status": "verified",
+      "source": "convert/convert.go#L257-L265",
+      "message": "Ollama only converts adapters whose base model is a llama or gemma2 architecture. The adapter does not record this, so check it yourself."
+    },
+    {
+      "check": "non_integer_alpha",
+      "code": "OLLAMA_ALPHA_NOT_INTEGER",
+      "severity": "error",
+      "status": "verified",
+      "source": "convert/convert.go#L35",
+      "message": "Ollama decodes lora_alpha as an unsigned integer and fails on anything else."
+    },
+    {
+      "check": "rslora",
+      "code": "OLLAMA_RSLORA_IGNORED",
+      "severity": "error",
+      "status": "verified",
+      "source": "https://github.com/ggml-org/llama.cpp/blob/b10760/src/llama-adapter.h#L53-L57",
+      "message": "Ollama's llama.cpp (b10760) scales by alpha/rank and the converter drops use_rslora, so the adapter is mis-scaled."
+    },
+    {
+      "check": "alpha_pattern",
+      "code": "OLLAMA_ALPHA_PATTERN_IGNORED",
+      "severity": "error",
+      "status": "verified",
+      "source": "convert/convert.go#L162-L176",
+      "message": "Ollama stores one global alpha, so layers covered by alpha_pattern are mis-scaled."
+    },
+    {
+      "check": "dora",
+      "code": "OLLAMA_DORA",
+      "severity": "warning",
+      "status": "unverified",
+      "source": "convert/convert_llama_adapter.go#L55-L73",
+      "message": "The converter has no mapping for DoRA magnitude vectors. What happens to them was not traced."
+    }
+  ]
+}

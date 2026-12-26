@@ -1,11 +1,6 @@
-"""Example 02: Creating and authoring a custom target profile plugin."""
+"""Add your own engine. Register the class under the `adapterbridge.targets` entry point to use it in the CLI."""
 
-import os
-import sys
-from typing import List
-
-# Add project root to sys.path
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+from pathlib import Path
 
 from adapterbridge import (
     BaseTargetProfile,
@@ -15,48 +10,38 @@ from adapterbridge import (
     ValidationIssue,
     ValidationReport,
 )
+from adapterbridge.core.lineage import scan_checkpoint
+from adapterbridge.core.remapper import plan_repairs
 
 
-class MyCustomEngineProfile(BaseTargetProfile):
-    """Custom target profile implementation for proprietary internal runtimes."""
+class MyEngine(BaseTargetProfile):
+    """An engine that accepts adapters up to rank 2."""
 
-    @property
-    def engine_name(self) -> str:
-        return "my_custom_engine"
-
-    @property
-    def supported_engine_versions(self) -> str:
-        return ">=1.0.0"
+    engine_name = "my_engine"
+    supported_engine_versions = "1.0"
 
     def validate_manifest(self, manifest: CheckpointManifest) -> ValidationReport:
-        issues: List[ValidationIssue] = []
-        if not manifest.has_config:
-            issues.append(
-                ValidationIssue(
-                    severity=IssueSeverity.ERROR,
-                    code="CUSTOM_ERR_MISSING_CONFIG",
-                    message="Custom engine requires config.json.",
-                )
-            )
-        is_compatible = len([i for i in issues if i.severity == IssueSeverity.ERROR]) == 0
+        # Always report what the scanner could not read; an unreadable adapter is not compatible.
+        issues = [
+            ValidationIssue(severity=IssueSeverity.ERROR, code="INVALID_ADAPTER", message=e)
+            for e in manifest.validation_errors
+        ]
+        if manifest.max_rank > 2:
+            message = f"rank {manifest.max_rank} is above 2"
+            issues.append(ValidationIssue(severity=IssueSeverity.ERROR, code="MY_RANK", message=message))
         return ValidationReport(
             checkpoint_path=manifest.checkpoint_path,
             target_engine=self.engine_name,
-            is_compatible=is_compatible,
+            is_compatible=not issues,
             issues=issues,
-            summary="Custom engine validation complete.",
+            summary=f"{len(issues)} error(s)",
         )
 
     def generate_remediation_plan(
-        self, manifest: CheckpointManifest, destination_path: str
+        self, manifest: CheckpointManifest, destination_path: str, base_model: str | None = None
     ) -> RemediationPlan:
-        return RemediationPlan(output_path=destination_path, operations=[])
+        return plan_repairs(manifest, destination_path, base_model, self.engine_name)
 
 
-def main():
-    profile = MyCustomEngineProfile()
-    print(f"Authoring custom target profile: '{profile.engine_name}' (Supported versions: {profile.supported_engine_versions})")
-
-
-if __name__ == "__main__":
-    main()
+sample = scan_checkpoint(str(Path(__file__).parent / "sample_adapter"))
+print(MyEngine().validate_manifest(sample).to_pr_comment())

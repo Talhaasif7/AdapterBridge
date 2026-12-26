@@ -1,0 +1,54 @@
+{
+  "engine": "sglang",
+  "version": "1.0.1",
+  "commit": "48602b700b00aab999a28a1925c8012bec4c604a",
+  "source_root": "https://github.com/sgl-project/sglang/blob/v1.0.1/",
+  "supports_adapters": true,
+  "rank_choices": null,
+  "rank_flag": "--max-lora-rank",
+  "rank_default": null,
+  "rank_source": "python/sglang/srt/lora/lora_manager.py#L945-L951",
+  "rules": [
+    {
+      "check": "rslora",
+      "code": "SGLANG_RSLORA_IGNORED",
+      "severity": "error",
+      "status": "verified",
+      "source": "python/sglang/srt/lora/lora.py#L75",
+      "message": "SGLang ignores use_rslora and scales by lora_alpha/r, so the adapter loads but is mis-scaled. Setting use_rslora=false and lora_alpha=lora_alpha*sqrt(r) gives the same weights."
+    },
+    {
+      "check": "rank_or_alpha_pattern",
+      "code": "SGLANG_PATTERN_UNSUPPORTED",
+      "severity": "error",
+      "status": "verified",
+      "source": "python/sglang/srt/lora/lora.py#L75",
+      "message": "SGLang uses the global r and lora_alpha for every layer. alpha_pattern is ignored, and a layer with a different rank fails the buffer shape assertion in mem_pool.py#L901-L903."
+    },
+    {
+      "check": "dora",
+      "code": "SGLANG_DORA_UNSUPPORTED",
+      "severity": "error",
+      "status": "verified",
+      "source": "python/sglang/srt/lora/lora_manager.py#L387-L390",
+      "message": "SGLang does not support DoRA adapters."
+    },
+    {
+      "check": "added_tokens",
+      "code": "SGLANG_ADDED_TOKENS",
+      "severity": "warning",
+      "status": "verified",
+      "source": "python/sglang/srt/lora/lora_manager.py#L382-L385",
+      "message": "SGLang rejects adapters that add tokens. added_tokens.json is present; it is only accepted if every token id is already in the base vocabulary."
+    },
+    {
+      "check": "string_target_modules",
+      "params": {"allowed": ["all", "all-linear"]},
+      "code": "SGLANG_TARGET_MODULES_REGEX",
+      "severity": "error",
+      "status": "verified",
+      "source": "python/sglang/srt/lora/lora_config.py#L132-L136",
+      "message": "SGLang needs target_modules to be a list, 'all' or 'all-linear'. A regular expression raises ValueError."
+    }
+  ]
+}

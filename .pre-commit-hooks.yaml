@@ -1,8 +1,6 @@
 - id: adapterbridge-check
-  name: AdapterBridge Pre-Flight Check
-  description: Pre-flight LoRA adapter compatibility linter & validator for enterprise inference engines
+  name: adapterbridge check
+  description: Check a LoRA adapter against source-verified engine rules. Pass --path and --target in args.
   entry: adapterbridge check
   language: python
-  types_or: [json, yaml]
   pass_filenames: false
-  args: ["--path", "./", "--target", "vllm"]

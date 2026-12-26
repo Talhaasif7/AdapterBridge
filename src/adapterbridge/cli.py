@@ -1,299 +1,254 @@
-"""CLI entry points using Typer and Rich formatting with next-gen diagnostic tree UI."""
+"""The `adapterbridge` command line.
+
+Exit codes: 0 success, 1 the adapter has problems, 2 the command could not run.
+"""
 
 import json
-import os
-import sys
-import urllib.request
 import urllib.error
-from typing import Optional
+import urllib.request
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+
 import typer
 from rich.console import Console
-from rich.panel import Panel
+from rich.markup import escape
 from rich.table import Table
-from rich.tree import Tree
 
+from adapterbridge.core.compiler import CERTIFICATE, CompileError, compile_chain
 from adapterbridge.core.inspector import AdapterInspector
-from adapterbridge.core.schema_sync import SchemaSyncManager
-from adapterbridge.models.report import IssueSeverity
+from adapterbridge.core.spectrum import Spectrum
+from adapterbridge.core.spectrum import analyze as analyze_update
+from adapterbridge.models.report import IssueSeverity, RemediationAction
+from adapterbridge.rules import available_targets
+from adapterbridge.version import __version__
 
 app = typer.Typer(
     name="adapterbridge",
-    help="AdapterBridge: LoRA Checkpoint & Config Compatibility Engine for Enterprise Inference Runtimes.",
+    help="Check, analyse and compile LoRA adapters and LoRA chains.",
     add_completion=False,
+    no_args_is_help=True,
 )
-
 console = Console()
 
+TARGET_HELP = "Engine, or engine@version. Available: " + ", ".join(available_targets())
+COLOURS = {IssueSeverity.ERROR: "red", IssueSeverity.WARNING: "yellow", IssueSeverity.INFO: "blue"}
 
-@app.command(name="check")
-def check_cmd(
-    path: str = typer.Option(..., "--path", "-p", help="Path to checkpoint directory"),
-    target: str = typer.Option(..., "--target", "-t", help="Target serving engine (e.g. vllm, sglang@0.2.0, ollama)"),
-    format: str = typer.Option("text", "--format", "-f", help="Output format: text, json, sarif, markdown, pr-comment"),
-    output: Optional[str] = typer.Option(None, "--output", "-o", help="Optional output file destination"),
-    canary: bool = typer.Option(False, "--canary", help="Execute zero-GPU activation canary probe"),
-    chat_test: bool = typer.Option(False, "--chat-test", help="Execute chat completion round-trip rendering test"),
-):
-    """Static linter, dynamic schema validator, and canary probing engine for LoRA checkpoints."""
+
+@contextmanager
+def _errors_exit_2() -> Iterator[None]:
     try:
-        inspector = AdapterInspector(checkpoint_path=path, target_engine=target)
+        yield
+    except (OSError, ValueError, KeyError) as e:
+        console.print(f"[red]Error:[/] {escape(str(e))}")
+        raise typer.Exit(2) from e
+
+
+def _version_callback(value: bool) -> None:
+    if value:
+        print(__version__)
+        raise typer.Exit
+
+
+@app.callback()
+def main(
+    version: bool = typer.Option(False, "--version", callback=_version_callback, is_eager=True, help="Show version."),
+) -> None:
+    pass
+
+
+@app.command()
+def check(
+    path: str = typer.Option(..., "--path", "-p", help="Adapter directory"),
+    target: str = typer.Option(..., "--target", "-t", help=TARGET_HELP),
+    format: str = typer.Option("text", "--format", "-f", help="text, json, sarif or pr-comment"),
+    output: Path | None = typer.Option(None, "--output", "-o", help="Write the report to this file"),
+    canary: bool = typer.Option(False, "--canary", help="Also check that every layer has a non-zero update"),
+    chat_test: bool = typer.Option(False, "--chat-test", help="Also show the adapter's chat template rendered"),
+) -> None:
+    """Check an adapter against the verified rules for an engine version."""
+    if format not in ("text", "json", "sarif", "pr-comment"):
+        raise typer.BadParameter(f"unknown format '{format}'", param_hint="--format")
+    with _errors_exit_2():
+        inspector = AdapterInspector(path, target)
         report = inspector.run_diagnostics()
+        canary_result = inspector.run_canary_probe() if canary else None
+        chat_result = inspector.run_chat_test() if chat_test else None
 
-        canary_res = None
-        if canary:
-            canary_res = inspector.run_canary_probe()
+    if format == "text":
+        table = Table(title=escape(f"{path} -> {report.target_engine}"))
+        for column in ("Severity", "Code", "Message"):
+            table.add_column(column)
+        for issue in report.issues:
+            colour = COLOURS[issue.severity]
+            label = issue.severity.value.upper() + (" (unverified)" if issue.status == "unverified" else "")
+            text = escape(issue.message) + (f"\n[dim]{escape(issue.source)}[/]" if issue.source else "")
+            table.add_row(f"[{colour}]{label}[/]", issue.code, text)
+        if report.issues:
+            console.print(table)
+        console.print(f"[{'green' if report.is_compatible else 'red'}]{escape(report.summary)}[/]")
+        if canary_result:
+            console.print(f"Canary {canary_result.status}: {escape(canary_result.message)}")
+        if chat_result:
+            console.print(f"Chat template {'ok' if chat_result.success else 'has problems'}:")
+            console.print(escape("\n".join(chat_result.issues) or chat_result.rendered_prompt))
+    else:
+        if format == "json":
+            data = report.model_dump(mode="json")
+            data["canary"] = canary_result.model_dump() if canary_result else None
+            data["chat_test"] = chat_result.model_dump() if chat_result else None
+            text = json.dumps(data, indent=2)
+        else:
+            text = json.dumps(report.to_sarif(), indent=2) if format == "sarif" else report.to_pr_comment()
+        if output is None:
+            print(text)
+        else:
+            output.write_text(text, "utf-8")
+    if not report.is_compatible or (canary_result and not canary_result.passed):
+        raise typer.Exit(1)
 
-        chat_res = None
-        if chat_test:
-            chat_res = inspector.run_chat_test()
 
-    except Exception as e:
-        console.print(f"[bold red]Error:[/] {str(e)}")
-        raise typer.Exit(code=1)
+@app.command()
+def fix(
+    src: str = typer.Option(..., "--src", "-s", help="Adapter directory; it is never modified"),
+    dst: str = typer.Option(..., "--dst", "-d", help="Where to write the repaired copy"),
+    target: str = typer.Option(..., "--target", "-t", help=TARGET_HELP),
+    base_model: str | None = typer.Option(None, "--base-model", "-b", help="Base model, if the adapter names none"),
+    overwrite: bool = typer.Option(False, "--overwrite", help="Replace --dst if it exists"),
+) -> None:
+    """Restore standard PEFT tensor names and a missing base model name, in a new directory."""
+    with _errors_exit_2():
+        plan = AdapterInspector(src, target).auto_repair(dst, fallback_base_model=base_model, overwrite=overwrite)
+        if not plan.operations:
+            console.print("Nothing to fix; no files were written.")
+            report = AdapterInspector(src, target).run_diagnostics()
+        else:
+            for op in plan.operations:
+                renamed = op.action == RemediationAction.REMAP_TENSOR_KEY
+                detail = f"{len(op.details['key_map'])} tensors" if renamed else op.details["base_model"]
+                console.print(f"{op.action.value}: {escape(detail)}")
+            console.print(f"Wrote {escape(plan.output_path)}")
+            report = AdapterInspector(plan.output_path, target).run_diagnostics()
+    for issue in report.errors:
+        console.print(f"[red]Not fixed:[/] {issue.code}: {escape(issue.message)}")
+    if report.errors:
+        raise typer.Exit(1)
 
+
+@app.command()
+def verify(
+    path: str = typer.Option(..., "--path", "-p", help="Adapter directory"),
+    target: str = typer.Option(..., "--target", "-t", help=TARGET_HELP),
+    tensor_parallel_size: int = typer.Option(1, "--tensor-parallel-size", "-tp", min=1),
+) -> None:
+    """Estimate adapter memory and check shapes, from file headers only."""
+    with _errors_exit_2():
+        result = AdapterInspector(path, target).verify_dry_run(tensor_parallel_size)
+    console.print(f"{result.reason} Tensor data: {result.memory_estimate_mb} MiB")
+    for issue in result.sharding_issues:
+        console.print(f"[red]-[/] {escape(issue)}")
+    if not result.success:
+        raise typer.Exit(1)
+
+
+@app.command()
+def analyze(
+    path: str = typer.Option(..., "--path", "-p", help="Adapter directory or chain directory"),
+    format: str = typer.Option("text", "--format", "-f", help="text or json (json includes all singular values)"),
+    output: Path | None = typer.Option(None, "--output", "-o", help="Write the JSON to this file"),
+) -> None:
+    """Report the size, spectrum and rank of every layer's update, without forming dense matrices."""
+    if format not in ("text", "json"):
+        raise typer.BadParameter(f"unknown format '{format}'", param_hint="--format")
+    with _errors_exit_2():
+        result = analyze_update(path)
+        if output is not None:
+            output.write_text(result.model_dump_json(indent=2), "utf-8")
     if format == "json":
-        data = report.model_dump()
-        if canary_res:
-            data["canary_probe"] = canary_res.model_dump()
-        if chat_res:
-            data["chat_test"] = chat_res.model_dump()
-        formatted_output = json.dumps(data, indent=2)
+        if output is None:
+            print(result.model_dump_json(indent=2))
+        return
+    longest = max(len(layer.singular_values) for layer in result.layers)
+    ranks = [2**i for i in range(longest.bit_length()) if 2**i < longest][-6:]
+    table = Table(title=escape(path), caption="energy@k: share of the squared Frobenius norm kept at rank k")
+    for column in (
+        "Layer",
+        "Shape",
+        "Fro. norm",
+        "Spectral",
+        "Stable rank",
+        "Eff. rank",
+        *(f"energy@{k}" for k in ranks),
+    ):
+        table.add_column(column)
 
-    elif format == "sarif":
-        formatted_output = json.dumps(report.to_sarif(), indent=2)
+    def row(s: Spectrum) -> list[str]:
+        shape = f"{s.shape[0]}x{s.shape[1]}" if s.shape else ""
+        cells = [escape(s.name), shape, f"{s.frobenius_norm:.4g}", f"{s.spectral_norm:.4g}"]
+        if s.energy is None or s.stable_rank is None or s.effective_rank is None:
+            return [*cells, *["zero update"] * (2 + len(ranks))]
+        kept = [f"{s.energy[min(k, len(s.energy)) - 1]:.4f}" for k in ranks]
+        return [*cells, f"{s.stable_rank:.2f}", f"{s.effective_rank:.2f}", *kept]
 
-    elif format == "pr-comment":
-        formatted_output = report.to_pr_comment()
-
-    elif format == "markdown":
-        status_str = "PASSED" if report.is_compatible else "FAILED"
-        md_lines = [
-            "# AdapterBridge Compatibility Report",
-            f"**Checkpoint:** `{report.checkpoint_path}`  ",
-            f"**Target Engine:** `{report.target_engine}`  ",
-            f"**Status:** `{status_str}`  ",
-            "",
-            "## Diagnostic Issues",
-        ]
-        for issue in report.issues:
-            md_lines.append(f"- **[{issue.severity.value.upper()}]** `[{issue.code}]`: {issue.message}")
-        if canary_res:
-            md_lines.append(f"\n### Canary Probe: {'PASSED' if canary_res.passed else 'FAILED'}\n{canary_res.message}")
-        if chat_res:
-            md_lines.append(f"\n### Chat Template Roundtrip: {'PASSED' if chat_res.success else 'FAILED'}\nPrompt:\n```\n{chat_res.rendered_prompt}\n```")
-        formatted_output = "\n".join(md_lines)
-
-    else:
-        # Rich Terminal One-Command DX Output
-        table = Table(title=f"AdapterBridge Diagnostic Report ({target.upper()})")
-        table.add_column("Severity", style="bold")
-        table.add_column("Code", style="cyan")
-        table.add_column("Message")
-
-        for issue in report.issues:
-            color = "red" if issue.severity == IssueSeverity.ERROR else "yellow"
-            table.add_row(f"[{color}]{issue.severity.value.upper()}[/{color}]", issue.code, issue.message)
-
-        console.print(table)
-
-        if not report.is_compatible:
-            console.print(f"\n[bold red]❌ Incompatible Checkpoint Detected for {target.upper()}:[/]")
-            tree = Tree(f"[bold white]{path}[/]")
-            for issue in report.issues:
-                prefix = "[bold red][MISSING][/]" if "MISSING" in issue.code else ("[bold red][MISMATCH][/]" if issue.severity == IssueSeverity.ERROR else "[bold yellow][WARNING][/]")
-                node_text = f"{prefix} [bold cyan]{issue.code}:[/] {issue.message}"
-                if issue.quick_fix:
-                    node_text += f"\n   [dim gray]Fix hint: {issue.quick_fix}[/]"
-                tree.add(node_text)
-            console.print(tree)
-
-            fix_dst = f"{path}-repaired"
-            console.print(Panel(
-                f"[bold yellow]💡 Quick Fix Available! Run:[/\n"
-                f"  [bold green]adapterbridge fix --src {path} --dst {fix_dst} --target {target}[/]",
-                title="Actionable Remediation",
-                style="yellow",
-            ))
-        else:
-            console.print(Panel(
-                f"[bold green]✔ Checkpoint '{path}' is fully compatible with {target.upper()}![/]",
-                title=f"AdapterBridge Diagnostic Report ({target.upper()})",
-                style="green"
-            ))
-
-        if canary_res:
-            c_style = "green" if canary_res.passed else "red"
-            console.print(Panel(f"Canary Activation Probe: {canary_res.message}", style=c_style, title="Zero-GPU Canary Probe"))
-
-        if chat_res:
-            ch_style = "green" if chat_res.success else "yellow"
-            console.print(Panel(f"Chat Roundtrip Test: {'Passed' if chat_res.success else 'Warnings Detected'}\nRendered Output:\n{chat_res.rendered_prompt}", style=ch_style, title="Chat Template Roundtrip"))
-
-        formatted_output = None
-
-    if output and formatted_output:
-        with open(output, "w", encoding="utf-8") as f:
-            f.write(formatted_output)
-        console.print(f"[bold green]Report written to:[/] {output}")
-    elif formatted_output and format != "text":
-        console.print(formatted_output)
-
-    if not report.is_compatible:
-        raise typer.Exit(code=1)
+    for layer in result.layers:
+        table.add_row(*row(layer))
+    table.add_section()
+    table.add_row(*row(result.overall))
+    console.print(table)
 
 
-@app.command(name="fix")
-def fix_cmd(
-    src: str = typer.Option(..., "--src", "-s", help="Source checkpoint path"),
-    dst: Optional[str] = typer.Option(None, "--dst", "-d", help="Destination path for repaired checkpoint"),
-    out: Optional[str] = typer.Option(None, "--out", "-o", help="Alias for --dst output path"),
-    target: str = typer.Option(..., "--target", "-t", help="Target engine (vllm, sglang, ollama, tensorrt)"),
-    base_model: Optional[str] = typer.Option(None, "--base-model", "-b", help="Fallback base model ID"),
-    auto_download_lineage: bool = typer.Option(True, "--auto-download-lineage", help="Auto fetch base model lineage from Hugging Face Hub"),
-):
-    """Automated normalizer, metadata synthesizer, & prefix remapper for LoRA checkpoints."""
-    destination = dst or out or f"{src}-fixed"
+@app.command("compile")
+def compile_command(
+    chain: str = typer.Option(..., "--chain", "-c", help="Chain directory written by adapterbridge.chain"),
+    dst: str = typer.Option(..., "--dst", "-d", help="Where to write the adapter"),
+    target: str = typer.Option(..., "--target", "-t", help=TARGET_HELP),
+    rank: int | None = typer.Option(None, "--rank", "-r", min=1, help="Compile to this rank"),
+    tol: float | None = typer.Option(None, "--tol", min=0, help="Largest relative weight error per layer [0.01]"),
+    overwrite: bool = typer.Option(False, "--overwrite", help="Replace --dst if it exists"),
+) -> None:
+    """Turn a training chain into one PEFT adapter, with a certificate of the exact weight error."""
+    if rank is not None and tol is not None:
+        raise typer.BadParameter("give --rank or --tol, not both")
     try:
-        inspector = AdapterInspector(checkpoint_path=src, target_engine=target)
-        console.print(f"[bold blue]Analyzing source checkpoint:[/] {src}")
-        plan = inspector.auto_repair(destination_path=destination, fallback_base_model=base_model)
-
-        tree = Tree(f"[bold green]Executed Remediation Plan -> {plan.output_path}[/]")
-        for op in plan.operations:
-            tree.add(f"[cyan]{op.action.value.upper()}:[/] target=[bold]{op.target_path}[/] details={op.details}")
-        console.print(tree)
-
-        console.print(Panel(
-            f"[bold green]✔ Repaired checkpoint successfully saved to:[/] {plan.output_path}\n"
-            f"Ready for serving on [bold cyan]{target.upper()}[/] runtime!",
-            style="green",
-        ))
-    except Exception as e:
-        console.print(f"[bold red]Remediation Error:[/] {str(e)}")
-        raise typer.Exit(code=1)
+        with _errors_exit_2():
+            result = compile_chain(chain, dst, target, rank, 0.01 if tol is None else tol, overwrite)
+    except CompileError as e:
+        console.print(f"[red]Not compiled:[/] {escape(str(e))}")
+        raise typer.Exit(1) from e
+    console.print(f"Compiled {result.chain_blocks} block(s) into one rank-{result.rank} adapter: {escape(dst)}")
+    console.print(f"Largest relative weight error of any layer: {result.worst_relative_frobenius_error:.3g}")
+    if result.server_flag:
+        console.print(f"Serve {result.target} with {result.server_flag} or higher.")
+    for warning in result.engine_warnings:
+        console.print(f"[yellow]Note:[/] {escape(warning)}")
+    console.print(f"{CERTIFICATE} certifies weight error, not task accuracy.")
 
 
-@app.command(name="doctor")
-def doctor_cmd(
-    endpoint: str = typer.Option(..., "--endpoint", "-e", help="HTTP endpoint of active inference cluster (e.g. http://localhost:8000/v1)"),
-    adapter_id: str = typer.Option(..., "--adapter-id", "-a", help="Adapter ID or model name configured on cluster"),
-    prompt: str = typer.Option("Test adapter execution.", "--prompt", "-p", help="Test prompt for live generation verification"),
-):
-    """Operational health doctor for live, running inference clusters."""
-    console.print(f"[bold blue]Probing live inference service at:[/] {endpoint}")
-    endpoint_url = endpoint.rstrip("/")
-    if not endpoint_url.endswith("/v1"):
-        models_url = f"{endpoint_url}/v1/models"
-        chat_url = f"{endpoint_url}/v1/chat/completions"
-    else:
-        models_url = f"{endpoint_url}/models"
-        chat_url = f"{endpoint_url}/chat/completions"
-
-    # 1. Query /v1/models
-    models_found = []
-    try:
-        req = urllib.request.Request(models_url, headers={"User-Agent": "AdapterBridge-Doctor/0.1.1"})
-        with urllib.request.urlopen(req, timeout=5) as response:
-            if response.status == 200:
-                data = json.loads(response.read().decode("utf-8"))
-                models_found = [m.get("id") for m in data.get("data", [])]
-    except Exception as e:
-        console.print(f"[bold yellow]Warning:[/] Could not query models endpoint ({models_url}): {str(e)}")
-
-    # 2. Test live inference chat request
-    payload = json.dumps({
-        "model": adapter_id,
-        "messages": [{"role": "user", "content": prompt}],
-        "max_tokens": 10,
-    }).encode("utf-8")
-
-    req = urllib.request.Request(
-        chat_url,
-        data=payload,
-        headers={"Content-Type": "application/json", "User-Agent": "AdapterBridge-Doctor/0.1.1"},
-        method="POST"
-    )
-
-    try:
-        with urllib.request.urlopen(req, timeout=10) as response:
-            res_data = json.loads(response.read().decode("utf-8"))
-            usage = res_data.get("usage", {})
-            choices = res_data.get("choices", [])
-            output_text = choices[0].get("message", {}).get("content", "") if choices else ""
-
-            console.print(Panel(
-                f"[bold green]✔ Doctor Check PASSED for endpoint {endpoint}[/]\n"
-                f"Active Models Registered: {models_found}\n"
-                f"Target Adapter ID: {adapter_id}\n"
-                f"Generated Output Snippet: '{output_text.strip()}'\n"
-                f"Token Usage: {usage}",
-                title="Live Endpoint Diagnostic",
-                style="green"
-            ))
-    except urllib.error.HTTPError as e:
-        console.print(Panel(
-            f"[bold red]❌ Doctor Check FAILED (HTTP {e.code})[/]\n"
-            f"Endpoint URL: {chat_url}\n"
-            f"Response: {e.read().decode('utf-8')[:300]}",
-            style="red"
-        ))
-        raise typer.Exit(code=1)
-    except Exception as e:
-        console.print(Panel(
-            f"[bold red]❌ Doctor Check Failed:[/] {str(e)}",
-            style="red"
-        ))
-        raise typer.Exit(code=1)
+def _request(url: str, payload: dict | None = None) -> dict:
+    data = json.dumps(payload).encode() if payload else None
+    headers = {"Content-Type": "application/json", "User-Agent": f"adapterbridge/{__version__}"}
+    with urllib.request.urlopen(urllib.request.Request(url, data=data, headers=headers), timeout=10) as response:
+        return json.load(response)
 
 
-@app.command(name="sync")
-def sync_cmd(
-    force: bool = typer.Option(False, "--force", "-f", help="Force refresh local target schema cache"),
-):
-    """Synchronize latest target engine rule specifications to local schema cache."""
-    mgr = SchemaSyncManager()
-    synced = mgr.sync_schemas(force=force)
-    console.print("[bold blue]Target Engine Schema Sync Results:[寿司]")
-    for engine, ver in synced.items():
-        console.print(f"  ├── [bold cyan]{engine}:[/] {ver}")
-    console.print("[bold green]Local schema cache updated successfully![/]")
-
-
-@app.command(name="verify")
-def verify_cmd(
-    path: str = typer.Option(..., "--path", "-p", help="Path to checkpoint directory"),
-    target: str = typer.Option(..., "--target", "-t", help="Target engine"),
-    tensor_parallel_size: int = typer.Option(1, "--tensor-parallel-size", "-tp", help="Tensor Parallelism degree"),
-):
-    """Zero-GPU mock serving dry-run engine."""
-    try:
-        inspector = AdapterInspector(checkpoint_path=path, target_engine=target)
-        res = inspector.verify_dry_run(tensor_parallel_size=tensor_parallel_size)
-
-        if res.success:
-            console.print(Panel(f"SUCCESS: {res.reason}\nEstimated Adapter RAM: {res.memory_estimate_mb} MB", style="green"))
-        else:
-            console.print(Panel(f"FAILURE: {res.reason}\nIssues: {res.sharding_issues}", style="red"))
-            raise typer.Exit(code=1)
-    except Exception as e:
-        console.print(f"[bold red]Verification Error:[/] {str(e)}")
-        raise typer.Exit(code=1)
-
-
-@app.command(name="export")
-def export_cmd(
-    path: str = typer.Option(..., "--path", "-p", help="Path to checkpoint directory"),
-    target: str = typer.Option(..., "--target", "-t", help="Target engine"),
-    output: str = typer.Option(..., "--output", "-o", help="Export target destination directory"),
-):
-    """Serving-targeted bundler."""
-    try:
-        inspector = AdapterInspector(checkpoint_path=path, target_engine=target)
-        plan = inspector.auto_repair(destination_path=output)
-        console.print(f"[bold green]Successfully exported checkpoint bundle to:[/] {output}")
-    except Exception as e:
-        console.print(f"[bold red]Export Error:[/] {str(e)}")
-        raise typer.Exit(code=1)
+@app.command()
+def doctor(
+    endpoint: str = typer.Option(..., "--endpoint", "-e", help="OpenAI-compatible server, e.g. http://localhost:8000"),
+    adapter_id: str = typer.Option(..., "--adapter-id", "-a", help="Model name the adapter is served under"),
+    prompt: str = typer.Option("Say hello.", "--prompt", "-p", help="Prompt for one test completion"),
+) -> None:
+    """Ask a running server whether it lists the adapter and can answer one prompt with it."""
+    if not endpoint.startswith(("http://", "https://")):
+        raise typer.BadParameter("must start with http:// or https://", param_hint="--endpoint")
+    base = endpoint.rstrip("/").removesuffix("/v1") + "/v1"
+    with _errors_exit_2():
+        models = [m.get("id") for m in _request(f"{base}/models").get("data", [])]
+        if adapter_id not in models:
+            console.print(f"[red]{escape(adapter_id)} is not served.[/] The server lists: {escape(str(models))}")
+            raise typer.Exit(1)
+        messages = [{"role": "user", "content": prompt}]
+        reply = _request(f"{base}/chat/completions", {"model": adapter_id, "messages": messages, "max_tokens": 10})
+    console.print(f"[green]{escape(adapter_id)} is served and answered:[/] {escape(json.dumps(reply.get('choices')))}")
 
 
 if __name__ == "__main__":

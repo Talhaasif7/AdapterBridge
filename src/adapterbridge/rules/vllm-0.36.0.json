@@ -1,0 +1,63 @@
+{
+  "engine": "vllm",
+  "version": "0.36.0",
+  "commit": "770a0d5eab903ce8c34f7fd24334cb190dabae94",
+  "source_root": "https://github.com/vllm-project/vllm/blob/v0.36.0/",
+  "supports_adapters": true,
+  "rank_choices": [1, 8, 16, 32, 64, 128, 256, 320, 512],
+  "rank_flag": "--max-lora-rank",
+  "rank_default": 16,
+  "rank_source": "vllm/config/lora.py#L33",
+  "rules": [
+    {
+      "check": "dora",
+      "code": "VLLM_DORA_UNSUPPORTED",
+      "severity": "error",
+      "status": "verified",
+      "source": "vllm/lora/peft_helper.py#L67-L68",
+      "message": "vLLM does not support DoRA."
+    },
+    {
+      "check": "bias",
+      "code": "VLLM_BIAS_UNSUPPORTED",
+      "severity": "error",
+      "status": "verified",
+      "source": "vllm/lora/peft_helper.py#L209-L210",
+      "message": "vLLM rejects adapters with bias other than 'none' or with lora_bias."
+    },
+    {
+      "check": "modules_to_save",
+      "params": {"allowed": ["classifier", "score"]},
+      "code": "VLLM_MODULES_TO_SAVE_UNSUPPORTED",
+      "severity": "error",
+      "status": "verified",
+      "source": "vllm/lora/peft_helper.py#L54-L66",
+      "message": "vLLM only accepts 'classifier' and 'score' in modules_to_save."
+    },
+    {
+      "check": "base_altering_init",
+      "params": {"allowed": ["gaussian", "eva", "orthogonal", "mica", "lora_ga"]},
+      "code": "VLLM_INIT_UNSUPPORTED",
+      "severity": "error",
+      "status": "verified",
+      "source": "vllm/lora/peft_helper.py#L90-L101",
+      "message": "vLLM rejects initialisations that modify the base weights (PiSSA, OLoRA, CorDA, LoftQ). Convert with PEFT's path_initial_model_for_weight_conversion."
+    },
+    {
+      "check": "embedding_lora",
+      "code": "VLLM_EMBEDDING_LORA_NEEDS_FLAG",
+      "severity": "warning",
+      "status": "verified",
+      "source": "vllm/lora/model_manager.py#L1320-L1333",
+      "message": "vLLM ignores LoRA on embed_tokens and lm_head (it only logs a warning) unless the server is started with --enable-lora-embedding-modules."
+    },
+    {
+      "check": "moe_experts",
+      "code": "VLLM_MOE_LAYOUT",
+      "severity": "warning",
+      "status": "verified",
+      "source": "vllm/lora/model_manager.py#L1388-L1406",
+      "message": "vLLM rejects MoE expert LoRA whose 2D/3D layout does not match the base model's wrapper. The adapter alone does not say which layout is needed, so this was not checked."
+    }
+  ]
+}

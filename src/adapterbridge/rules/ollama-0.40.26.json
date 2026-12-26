@@ -1,0 +1,21 @@
+{
+  "engine": "ollama",
+  "version": "0.40.26",
+  "commit": "e26e8ad74e547a85e3c723c7410cee2ffe87cedf",
+  "source_root": "https://github.com/ollama/ollama/blob/v0.40.26/",
+  "supports_adapters": false,
+  "rank_choices": null,
+  "rank_flag": null,
+  "rank_default": null,
+  "rank_source": null,
+  "rules": [
+    {
+      "check": "always",
+      "code": "OLLAMA_ADAPTERS_REMOVED",
+      "severity": "error",
+      "status": "verified",
+      "source": "server/create.go#L107-L108",
+      "message": "Ollama 0.40.26 rejects every LoRA adapter ('LoRA adapters are no longer supported'). Merge the adapter into the base weights instead."
+    }
+  ]
+}
