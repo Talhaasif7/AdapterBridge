@@ -95,8 +95,8 @@ def test_the_readme_quickstart_runs(tmp_path, monkeypatch):
 
 
 def words(text):
-    """What a reader sees, without table borders and with decimals blanked: their last digits depend on the machine."""
-    return re.sub(r"\d+\.\d+(e[-+]\d+)?", "#", re.sub(r"[│┌┐└┘├┤┬┴┼─]", " ", text)).split()
+    """What a reader sees, without table borders (they differ between systems) and decimals (their last digits do)."""
+    return re.sub(r"\d+\.\d+(e[-+]\d+)?", "#", re.sub("[\u2500-\u257f]", " ", text)).split()
 
 
 @pytest.mark.parametrize("page", ["README.md", "docs/guide.md"])
@@ -104,7 +104,7 @@ def test_the_commands_print_what_the_page_shows(page, tmp_path, monkeypatch, cap
     """Runs every console block of the page in order, in one folder, as a reader would."""
     pytest.importorskip("torch")
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(cli, "console", Console(width=100))
+    monkeypatch.setattr(cli, "console", Console(width=100, legacy_windows=False))
     for name in ("my-adapter", "old-adapter"):
         shutil.copytree(ROOT / "examples/sample_adapter", name)
     names = scan_checkpoint("my-adapter").tensor_manifest
