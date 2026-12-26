@@ -64,7 +64,7 @@ PAPERS = {
 
 
 def load(smoke: bool) -> dict[str, tuple[torch.Tensor, torch.Tensor]]:
-    """Images as uint8 (n, 784) and labels, split by digit group. Downloads MNIST once."""
+    """Normalised images (n, 784) and labels, split by digit group. Downloads MNIST once."""
     arrays = []
     for name, md5 in FILES.items():
         path = DATA / name
@@ -76,7 +76,7 @@ def load(smoke: bool) -> dict[str, tuple[torch.Tensor, torch.Tensor]]:
             raise RuntimeError(f"{path} is damaged; delete it and run again")
         arrays.append(np.frombuffer(gzip.decompress(raw), np.uint8, offset=16 if "images" in name else 8).copy())
     x, y, xt, yt = (torch.from_numpy(a) for a in arrays)
-    x, xt = x.view(-1, 784), xt.view(-1, 784)
+    x, xt = ((images.view(-1, 784).float() / 255 - 0.1307) / 0.3081 for images in (x, xt))
     order = torch.randperm(len(x), generator=torch.Generator().manual_seed(0))
     parts = {
         "train": (x[order[:55000]], y[order[:55000]]),
@@ -92,10 +92,6 @@ def load(smoke: bool) -> dict[str, tuple[torch.Tensor, torch.Tensor]]:
     return data
 
 
-def prepare(images: torch.Tensor) -> torch.Tensor:
-    return (images.float() / 255 - 0.1307) / 0.3081
-
-
 def mlp() -> nn.Sequential:
     return nn.Sequential(
         nn.Linear(784, 64), nn.ReLU(), nn.Dropout(0.1), nn.Linear(64, 64), nn.ReLU(), nn.Dropout(0.1), nn.Linear(64, 5)
@@ -106,7 +102,7 @@ def mlp() -> nn.Sequential:
 def evaluate(model: nn.Module, data: tuple[torch.Tensor, torch.Tensor]) -> tuple[float, float]:
     """Return (loss, accuracy in percent)."""
     model.eval()
-    out = model(prepare(data[0]))
+    out = model(data[0])
     model.train()
     return F.cross_entropy(out, data[1]).item(), 100 * (out.argmax(1) == data[1]).float().mean().item()
 
@@ -114,12 +110,12 @@ def evaluate(model: nn.Module, data: tuple[torch.Tensor, torch.Tensor]) -> tuple
 def fit(model: nn.Module, chain: Chain | None, data: dict, group: str, epochs: int, seed: int) -> None:
     images, labels = data[f"train_{group}"]
     parameters = chain.parameters() if chain else model.parameters()
-    optimizer = torch.optim.AdamW(parameters, lr=LR, weight_decay=WEIGHT_DECAY)
+    optimizer = torch.optim.AdamW(parameters, lr=LR, weight_decay=WEIGHT_DECAY, fused=True)
     schedule = torch.optim.lr_scheduler.ReduceLROnPlateau(optimizer, patience=10)
     torch.manual_seed(seed)
     for _ in range(epochs):
         for index in torch.randperm(len(images)).split(BATCH):
-            F.cross_entropy(model(prepare(images[index])), labels[index]).backward()
+            F.cross_entropy(model(images[index]), labels[index]).backward()
             optimizer.step()
             optimizer.zero_grad()
             if chain:
