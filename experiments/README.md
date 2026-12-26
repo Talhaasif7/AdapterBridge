@@ -20,7 +20,34 @@ each method. If the session may end early, run the parts separately with `--task
 
 ## 1. Quadratic: measured rate and bound
 
-Not yet run.
+`python experiments/quadratic.py`, commit `cfb4cd9`, 20 minutes. Raw data: [results/quadratic.json](results/quadratic.json)
+
+| L/μ | r | p | λ_min | measured factor per block | bound | blocks measured | mean above bound + 3 s.e.? |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 1 | 0.0 | 0.100 | 0.8993 | 0.9000 | 300 | no |
+| 1 | 1 | 0.5 | 0.075 | 0.9239 | 0.9250 | 300 | no |
+| 1 | 1 | 1.0 | 0.050 | 0.9505 | 0.9500 | 300 | yes |
+| 1 | 2 | 0.0 | 0.200 | 0.7901 | 0.8000 | 195 | no |
+| 1 | 2 | 0.5 | 0.150 | 0.8459 | 0.8500 | 274 | no |
+| 1 | 2 | 1.0 | 0.100 | 0.8985 | 0.9000 | 300 | no |
+| 1 | 5 | 0.0 | 0.500 | 0.4823 | 0.5000 | 63 | no |
+| 1 | 5 | 0.5 | 0.375 | 0.6156 | 0.6250 | 94 | no |
+| 1 | 5 | 1.0 | 0.250 | 0.7447 | 0.7500 | 156 | no |
+| 10 | 1 | 0.0 | 0.100 | 0.9654 | 0.9900 | 300 | no |
+| 10 | 1 | 0.5 | 0.075 | 0.9709 | 0.9925 | 300 | no |
+| 10 | 1 | 1.0 | 0.050 | 0.9776 | 0.9950 | 300 | no |
+| 10 | 2 | 0.0 | 0.200 | 0.9422 | 0.9800 | 300 | no |
+| 10 | 2 | 0.5 | 0.150 | 0.9530 | 0.9850 | 300 | no |
+| 10 | 2 | 1.0 | 0.100 | 0.9646 | 0.9900 | 300 | no |
+| 10 | 5 | 0.0 | 0.500 | 0.8808 | 0.9500 | 300 | no |
+| 10 | 5 | 0.5 | 0.375 | 0.9056 | 0.9625 | 300 | no |
+| 10 | 5 | 1.0 | 0.250 | 0.9317 | 0.9750 | 300 | no |
+
+Mean over 30 seeds, 300 blocks. A smaller factor is faster. The measured factor and the last column use only the blocks whose mean loss is above 1e-20 of the first one: below that, double precision leaves mostly rounding noise.
+
+![Quadratic](results/quadratic.png)
+
+For L/μ = 1 the bound is an equality, so an average over few seeds lies above it about as often as below. A simulation of the theory itself, without this library, flags 3.0% of batches of 30 seeds in the same way. Over all its 9000 runs, the mean divided by the bound is between 0.996 and 1.000 ([results/quadratic_chance.json](results/quadratic_chance.json)).
 
 ## 2. MNIST: pretrain on 0-4, fine-tune on 5-9, rank 1
 

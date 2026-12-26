@@ -1,0 +1,36 @@
+{
+ "command": "python experiments/quadratic_chance.py",
+ "commit": "344d22f3f577d3f9de7be065dd11c06752d81cbe",
+ "uncommitted_changes": false,
+ "finished": "2026-12-26T12:35:41+00:00",
+ "wall_seconds": 28.7,
+ "machine": {
+  "cpu": "Intel64 Family 6 Model 142 Stepping 12, GenuineIntel",
+  "gpu": null,
+  "system": "Windows"
+ },
+ "versions": {
+  "adapterbridge": "0.3.0",
+  "python": "3.13.13",
+  "torch": "2.11.0+cpu",
+  "numpy": "2.4.4"
+ },
+ "config": {
+  "m": 20,
+  "n": 10,
+  "r": 1,
+  "p": 1.0,
+  "blocks": 300,
+  "batches": 300,
+  "seed": 12345
+ },
+ "results": {
+  "share_of_batches_flagged": 0.03,
+  "mean_over_bound": {
+   "1": 0.9998170941032593,
+   "20": 0.9982579198957944,
+   "50": 0.9975063984108175,
+   "100": 0.9955801860574256
+  }
+ }
+}
