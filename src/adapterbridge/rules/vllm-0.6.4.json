@@ -1,0 +1,53 @@
+{
+  "engine": "vllm",
+  "version": "0.6.4",
+  "commit": "02dbf30e9a4389b41d95dd595bfe1224592dd404",
+  "source_root": "https://github.com/vllm-project/vllm/blob/v0.6.4/",
+  "supports_adapters": true,
+  "rank_choices": [8, 16, 32, 64, 128, 256],
+  "rank_flag": "--max-lora-rank",
+  "rank_default": 16,
+  "rank_source": "vllm/config.py#L1683-L1688",
+  "rules": [
+    {
+      "check": "nonstandard_keys",
+      "code": "VLLM_KEY_PREFIX",
+      "severity": "error",
+      "status": "verified",
+      "source": "vllm/lora/utils.py#L106-L109",
+      "message": "vLLM 0.6.4 always drops the first two parts of a tensor name, so keys must start with 'base_model.model.'. 'adapterbridge fix' restores the prefix."
+    },
+    {
+      "check": "rslora",
+      "code": "VLLM_RSLORA_IGNORED",
+      "severity": "error",
+      "status": "verified",
+      "source": "vllm/lora/lora.py#L32-L33",
+      "message": "vLLM 0.6.4 ignores use_rslora and scales by lora_alpha/r, so the adapter loads but is mis-scaled. Setting use_rslora=false and lora_alpha=lora_alpha*sqrt(r) gives the same weights."
+    },
+    {
+      "check": "rank_or_alpha_pattern",
+      "code": "VLLM_PATTERN_IGNORED",
+      "severity": "error",
+      "status": "verified",
+      "source": "vllm/lora/models.py#L277-L278",
+      "message": "vLLM 0.6.4 reads only the global r and lora_alpha, so layers covered by rank_pattern or alpha_pattern are mis-scaled."
+    },
+    {
+      "check": "dora",
+      "code": "VLLM_DORA_UNSUPPORTED",
+      "severity": "error",
+      "status": "verified",
+      "source": "vllm/lora/utils.py#L117",
+      "message": "vLLM 0.6.4 raises ValueError on DoRA magnitude vectors."
+    },
+    {
+      "check": "full_weights",
+      "code": "VLLM_FULL_WEIGHTS_UNSUPPORTED",
+      "severity": "error",
+      "status": "verified",
+      "source": "vllm/lora/utils.py#L106-L117",
+      "message": "vLLM 0.6.4 raises ValueError on tensors that are not LoRA factors (for example from modules_to_save)."
+    }
+  ]
+}

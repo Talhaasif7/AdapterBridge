@@ -1,51 +1,20 @@
-"""Target profile registry for resolving engine specifications."""
+"""Turn a target string such as 'vllm' or 'vllm@0.6.4' into an engine profile."""
 
-import sys
-from typing import Dict, Type
-from adapterbridge.models.target_spec import BaseTargetProfile, TargetEngine
-from adapterbridge.targets.vllm import VLLMTargetProfile
-from adapterbridge.targets.sglang import SGLangTargetProfile
-from adapterbridge.targets.ollama import OllamaTargetProfile
-from adapterbridge.targets.tensorrt import TensorRTTargetProfile
+from importlib.metadata import entry_points
 
-
-BUILTIN_PROFILES: Dict[str, Type[BaseTargetProfile]] = {
-    TargetEngine.VLLM.value: VLLMTargetProfile,
-    TargetEngine.SGLANG.value: SGLangTargetProfile,
-    TargetEngine.OLLAMA.value: OllamaTargetProfile,
-    TargetEngine.TENSORRT.value: TensorRTTargetProfile,
-}
+from adapterbridge.models.target_spec import BaseTargetProfile
+from adapterbridge.rules import available_targets, load_rules
+from adapterbridge.targets.profile import RuleProfile
 
 
 def get_target_profile(target: str) -> BaseTargetProfile:
-    """Resolve a target profile instance by engine name (e.g. 'vllm' or 'vllm@0.6.4').
-    
-    Raises ValueError if engine is unknown.
+    """Use a shipped rule file if the engine has one, otherwise a third-party plugin.
+
+    Raises UnknownRulesError if there are no rules for the engine or version.
     """
-    raw_str = str(target).strip()
-    engine_name = raw_str.split("@", 1)[0].lower() if "@" in raw_str else raw_str.lower()
-    
-    if engine_name in BUILTIN_PROFILES:
-        profile = BUILTIN_PROFILES[engine_name]()
-        if hasattr(profile, "target_spec_str"):
-            setattr(profile, "target_spec_str", raw_str)
-        return profile
-
-    # Entry point discovery fallback for 3rd party target plugins
-    if sys.version_info >= (3, 10):
-        from importlib.metadata import entry_points
-        eps = entry_points(group="adapterbridge.targets")
-    else:
-        from importlib_metadata import entry_points
-        eps = entry_points().get("adapterbridge.targets", [])
-
-    for ep in eps:
-        if ep.name == engine_name:
-            profile_cls = ep.load()
-            profile = profile_cls()
-            if hasattr(profile, "target_spec_str"):
-                setattr(profile, "target_spec_str", raw_str)
-            return profile
-
-    supported = list(BUILTIN_PROFILES.keys())
-    raise ValueError(f"Unknown target engine '{target}'. Supported built-in engines: {supported}")
+    engine = str(target).strip().lower().partition("@")[0]
+    if not any(known.startswith(f"{engine}@") for known in available_targets()):
+        for ep in entry_points(group="adapterbridge.targets"):
+            if ep.name == engine:
+                return ep.load()()
+    return RuleProfile(load_rules(target))

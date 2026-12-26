@@ -1,8 +1,11 @@
 """Data models for diagnostic reports, remediation plans, and verification results."""
 
 from enum import Enum
-from typing import Any, Dict, List, Optional
-from pydantic import BaseModel, Field, ConfigDict
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from adapterbridge.version import __version__
 
 
 class IssueSeverity(str, Enum):
@@ -13,40 +16,38 @@ class IssueSeverity(str, Enum):
 
 class ValidationIssue(BaseModel):
     """Represents a single diagnostic rule check failure or warning."""
+
     model_config = ConfigDict(frozen=True)
 
     severity: IssueSeverity
     code: str
     message: str
-    path: Optional[str] = None
-    field: Optional[str] = None
-    quick_fix: Optional[str] = None
+    source: str | None = None
+    status: str | None = None
 
 
 class ValidationReport(BaseModel):
     """Structured report returned by static validation ('adapterbridge check')."""
+
     model_config = ConfigDict(frozen=True)
 
     checkpoint_path: str
     target_engine: str
     is_compatible: bool
-    issues: List[ValidationIssue] = Field(default_factory=list)
+    issues: list[ValidationIssue] = Field(default_factory=list)
     summary: str = ""
-    canary_tested: bool = False
-    canary_passed: Optional[bool] = None
-    canary_delta: Optional[float] = None
 
     @property
-    def errors(self) -> List[ValidationIssue]:
+    def errors(self) -> list[ValidationIssue]:
         return [i for i in self.issues if i.severity == IssueSeverity.ERROR]
 
     @property
-    def warnings(self) -> List[ValidationIssue]:
+    def warnings(self) -> list[ValidationIssue]:
         return [i for i in self.issues if i.severity == IssueSeverity.WARNING]
 
-    def to_sarif(self) -> Dict[str, Any]:
+    def to_sarif(self) -> dict[str, Any]:
         """Export report in full SARIF v2.1.0 format for GitHub Code Scanning integration."""
-        rules_map: Dict[str, Dict[str, Any]] = {}
+        rules_map: dict[str, dict[str, Any]] = {}
         sarif_results = []
 
         for issue in self.issues:
@@ -56,26 +57,18 @@ class ValidationReport(BaseModel):
                     "name": issue.code.replace("_", " ").title(),
                     "shortDescription": {"text": issue.message},
                     "fullDescription": {"text": issue.message},
-                    "help": {"text": f"Remediate this issue using 'adapterbridge fix --src {self.checkpoint_path} --target {self.target_engine}'"},
-                    "defaultConfiguration": {
-                        "level": "error" if issue.severity == IssueSeverity.ERROR else "warning"
-                    },
+                    "help": {"text": issue.source or issue.message},
+                    "defaultConfiguration": {"level": "error" if issue.severity == IssueSeverity.ERROR else "warning"},
                 }
 
-            result_entry: Dict[str, Any] = {
+            # GitHub code scanning drops results without a location.
+            uri = f"{self.checkpoint_path.replace(chr(92), '/')}/adapter_config.json"
+            result_entry: dict[str, Any] = {
                 "ruleId": issue.code,
                 "level": "error" if issue.severity == IssueSeverity.ERROR else "warning",
                 "message": {"text": issue.message},
+                "locations": [{"physicalLocation": {"artifactLocation": {"uri": uri}}}],
             }
-
-            if issue.path:
-                result_entry["locations"] = [
-                    {
-                        "physicalLocation": {
-                            "artifactLocation": {"uri": issue.path}
-                        }
-                    }
-                ]
             sarif_results.append(result_entry)
 
         return {
@@ -86,9 +79,8 @@ class ValidationReport(BaseModel):
                     "tool": {
                         "driver": {
                             "name": "AdapterBridge",
-                            "version": "0.2.0",
-
-                            "informationUri": "https://github.com/adapterbridge/adapterbridge",
+                            "version": __version__,
+                            "informationUri": "https://github.com/Talhaasif7/adapterbridge",
                             "rules": list(rules_map.values()),
                         }
                     },
@@ -100,7 +92,7 @@ class ValidationReport(BaseModel):
     def to_pr_comment(self) -> str:
         """Format report into a styled GitHub/GitLab Pull Request comment."""
         status_badge = "**[PASSED]**" if self.is_compatible else "**[FAILED]**"
-        
+
         lines = [
             f"## AdapterBridge Pre-Flight Check: {status_badge}",
             f"**Checkpoint Path:** `{self.checkpoint_path}` | **Target Engine:** `{self.target_engine.upper()}`",
@@ -110,65 +102,56 @@ class ValidationReport(BaseModel):
         ]
 
         if self.issues:
-            lines.extend([
-                "### Diagnostic Results",
-                "| Severity | Code | Message | Path |",
-                "|---|---|---|---|",
-            ])
+            lines.extend(
+                [
+                    "### Diagnostic Results",
+                    "| Severity | Code | Message | Source |",
+                    "|---|---|---|---|",
+                ]
+            )
             for issue in self.issues:
-                icon = "[ERROR]" if issue.severity == IssueSeverity.ERROR else "[WARN]"
-                path_str = f"`{issue.path}`" if issue.path else "-"
-                lines.append(f"| {icon} **{issue.severity.value.upper()}** | `{issue.code}` | {issue.message} | {path_str} |")
+                severity = issue.severity.value.upper() + (" (unverified)" if issue.status == "unverified" else "")
+                source = f"[link]({issue.source})" if issue.source else "-"
+                message = issue.message.replace("|", "\\|")
+                lines.append(f"| **{severity}** | `{issue.code}` | {message} | {source} |")
             lines.append("")
 
-        if not self.is_compatible:
-            lines.extend([
-                "<details>",
-                "<summary>Suggested Automated Remediation Command</summary>",
-                "",
-                "```bash",
-                f"adapterbridge fix --src {self.checkpoint_path} --dst {self.checkpoint_path}-repaired --target {self.target_engine}",
-                "```",
-                "</details>",
-                "",
-            ])
-
-        lines.append("*Generated automatically by [AdapterBridge](https://github.com/adapterbridge/adapterbridge)*")
+        lines.append("*Generated automatically by [AdapterBridge](https://github.com/Talhaasif7/adapterbridge)*")
         return "\n".join(lines)
 
 
-
 class RemediationAction(str, Enum):
-    SYNTHESIZE_FILE = "synthesize_file"
     REMAP_TENSOR_KEY = "remap_tensor_key"
-    INJECT_CHAT_TEMPLATE = "inject_chat_template"
+    SET_BASE_MODEL = "set_base_model"
+    WRITE_MODELFILE = "write_modelfile"
 
 
 class RemediationOperation(BaseModel):
-    """Single file synthesis or key remapping operation in a remediation plan."""
+    """One change made by 'adapterbridge fix'."""
+
     model_config = ConfigDict(frozen=True)
 
     action: RemediationAction
-    target_path: str
-    details: Dict[str, Any] = Field(default_factory=dict)
+    details: dict[str, Any] = Field(default_factory=dict)
 
 
 class RemediationPlan(BaseModel):
     """Executable plan produced by a target profile for 'adapterbridge fix'."""
+
     model_config = ConfigDict(frozen=True)
 
     output_path: str
-    operations: List[RemediationOperation] = Field(default_factory=list)
-    is_executable: bool = True
+    operations: list[RemediationOperation] = Field(default_factory=list)
     summary: str = ""
 
 
 class VerificationResult(BaseModel):
-    """Result returned by zero-GPU mock serving dry-run engine ('adapterbridge verify')."""
+    """Result of the header-only size and shape check ('adapterbridge verify')."""
+
     model_config = ConfigDict(frozen=True)
 
     success: bool
     reason: str
     tensor_parallel_size: int = 1
     memory_estimate_mb: float = 0.0
-    sharding_issues: List[str] = Field(default_factory=list)
+    sharding_issues: list[str] = Field(default_factory=list)
