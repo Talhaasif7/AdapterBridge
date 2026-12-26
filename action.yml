@@ -1,29 +1,33 @@
-name: 'AdapterBridge Checkpoint Validator'
-description: 'Pre-flight LoRA checkpoint compatibility gatekeeper for vLLM, SGLang, and enterprise runtimes'
+name: AdapterBridge check
+description: Check a LoRA adapter against source-verified rules for vLLM, SGLang, Ollama or TensorRT-LLM
 inputs:
   checkpoint-path:
-    description: 'Path to LoRA checkpoint directory'
+    description: Path to the adapter directory
     required: true
-    default: './checkpoints'
   target-engine:
-    description: 'Target inference engine (e.g. vllm, sglang, ollama)'
+    description: Engine or engine@version, for example vllm@0.36.0
     required: true
-    default: 'vllm'
-  fail-on-warning:
-    description: 'Whether warnings cause step failure'
-    required: false
-    default: 'false'
+  format:
+    description: text, json, sarif or pr-comment
+    default: text
+  output:
+    description: Write the report to this file instead of the log (not used by the text format)
+    default: ""
 runs:
-  using: 'composite'
+  using: composite
   steps:
-    - name: Set up Python
-      uses: actions/setup-python@v5
+    - uses: actions/setup-python@v5
       with:
-        python-version: '3.10'
-    - name: Install AdapterBridge
-      shell: bash
-      run: pip install adapterbridge
-    - name: Run AdapterBridge Diagnostic Check
-      shell: bash
-      run: |
-        adapterbridge check --path ${{ inputs.checkpoint-path }} --target ${{ inputs.target-engine }} --format pr-comment
+        python-version: "3.13"
+    - shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+      run: pip install "$ACTION_PATH"
+    - shell: bash
+      # Inputs arrive as environment variables, so they cannot inject shell code.
+      env:
+        CHECKPOINT: ${{ inputs.checkpoint-path }}
+        TARGET: ${{ inputs.target-engine }}
+        FORMAT: ${{ inputs.format }}
+        OUTPUT: ${{ inputs.output }}
+      run: adapterbridge check --path "$CHECKPOINT" --target "$TARGET" --format "$FORMAT" ${OUTPUT:+--output "$OUTPUT"}

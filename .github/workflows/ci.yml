@@ -1,32 +1,69 @@
-name: AdapterBridge CI
+name: CI
 
 on:
   push:
-    branches: [ main ]
+    branches: [main, v0.3-chain-lora]
   pull_request:
-    branches: [ main ]
+    branches: [main]
+
+permissions:
+  contents: read
 
 jobs:
-  test:
-    name: Run Test Suite & Exporter Checks
+  lint:
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        python-version: ['3.9', '3.10', '3.11', '3.12']
-
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install -e .[dev]
+      - run: ruff check . && ruff format --check .
+      - run: mypy
 
-      - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v5
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
+      - run: pip install -e .[dev]
+      - run: pytest
 
-      - name: Install dependencies
+  wheel:
+    # Installs only the built wheel and its declared dependencies, away from the source tree.
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - run: pip install build && python -m build
+      - run: |
+          python -m venv "$RUNNER_TEMP/clean"
+          "$RUNNER_TEMP/clean/bin/pip" install dist/*.whl
+          cp -r examples/sample_adapter "$RUNNER_TEMP/sample_adapter"
+      - working-directory: ${{ runner.temp }}
         run: |
-          python -m pip install --upgrade pip
-          pip install -e .[dev]
+          clean/bin/adapterbridge --help
+          clean/bin/adapterbridge check --path sample_adapter --target vllm@0.36.0 --canary
+          if clean/bin/python -c "import torch"; then echo "torch must not be a core dependency"; exit 1; fi
 
-      - name: Run Pytest Test Suite
-        run: |
-          python -m pytest -v tests/
+  action:
+    # Runs this repository's own GitHub Action on the sample adapter.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./
+        with:
+          checkpoint-path: examples/sample_adapter
+          target-engine: vllm@0.36.0

@@ -60,9 +60,7 @@ class CustomEngineProfile(BaseTargetProfile):
         # Custom validation logic
         ...
 
-    def generate_remediation_plan(
-        self, manifest: CheckpointManifest, destination_path: str
-    ) -> RemediationPlan:
+    def generate_remediation_plan(self, manifest: CheckpointManifest, destination_path: str) -> RemediationPlan:
         # Custom remediation logic
         ...
 ```
