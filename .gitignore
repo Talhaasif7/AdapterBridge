@@ -33,3 +33,8 @@ ENV/
 .idea/
 *.swp
 *.swo
+
+# Experiment data and checkpoints
+experiments/data/
+experiments/runs/
+experiments/results/*.smoke.*
