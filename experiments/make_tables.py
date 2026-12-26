@@ -148,6 +148,14 @@ def llm() -> str:
     return text + provenance("llm", record) + "\n" + table(header, rows)
 
 
+def lora_against_chains(record: dict[str, Any]) -> tuple[str, list[float]]:
+    """At how many ranks plain LoRA beats every compiled chain, and the best compiled chain at each rank."""
+    chains = [x["accuracy"] for x in record["results"]["summary"] if x["T"]]
+    best = [max(column) for column in zip(*chains, strict=True)]
+    wins = sum(a > b for a, b in zip(record["results"]["lora_trained_at_rank_k"]["accuracy"], best, strict=True))
+    return f"all {wins} ranks" if wins == len(best) else f"{wins} of the {len(best)} ranks", best
+
+
 def serving_rank() -> str:
     record = load("serving_rank")
     text = "## 4. What rank does a chain need at serving time? (MNIST)\n\n"
@@ -178,6 +186,23 @@ def serving_rank() -> str:
         "The first row is not compiled: it is plain LoRA, trained at each rank from the start.\n\n"
         "![Serving rank](results/serving_rank.png)\n"
     )
+    wins, best = lora_against_chains(record)
+    chain = next(x for x in summary if (x["method"], x["r"], x["T"]) == ("RAC-LoRA, frozen B", 1, 50))
+    at = ranks.index(16)
+    note += f"""
+**What it shows**
+
+* **Plain LoRA trained at the serving rank beats every compiled chain at {wins}.** At rank 16 it reaches
+  {direct["accuracy"][at]:.1f}, the best compiled chain {best[at]:.1f}. If you can afford to train at the serving rank, do that.
+* A chain can still help when only a small rank fits in training. RAC-LoRA with r = 1 and T = 50, compiled to rank 16, reaches
+  {chain["accuracy"][at]:.1f}; LoRA trained at rank 1 reaches {direct["accuracy"][0]:.1f}.
+* The rank needed is below the limit r·T of these long chains, but it grows with their length: compare T = 5 and T = 50.
+* Weight error is a very cautious guide to accuracy. Cutting that same chain to rank 16 moves its accuracy from {chain["merged_accuracy"]:.1f} to
+  {chain["accuracy"][at]:.1f}, although {100 * chain["total_weight_error"][at]:.0f}% of its update (in Frobenius norm) is gone.
+
+This is one small task and network. The learning rate was the same everywhere and was not tuned per rank. With the scale fixed at
+1, a higher rank also means larger steps, for LoRA and chains alike.
+"""
     return text + provenance("serving_rank", record) + "\n" + table(header, rows) + "\n" + note
 
 
@@ -196,17 +221,26 @@ def front_results() -> str:
         "Bernoulli-LoRA, p=0.99": "Bernoulli-LoRA, p = 0.99",
     }
     rows = [
-        [shown[x["method"]], f"{x['mean']:.1f} ± {x['std']:.1f}", number(x["rac_lora_paper"]), number(x["bernoulli_lora_paper"])]
+        [shown[x["method"]], f"{x['mean']:.1f} ± {x['std']:.1f}", number(x["rac_lora_paper"]), number(x["bernoulli_lora_paper"], 2)]
         for x in record["results"]["summary"] if x["method"] in shown and x["reset_optimizer"] is not True
     ]  # fmt: skip
     if load("llm") is None:
         rows.append(["Qwen2.5-0.5B on RTE and MRPC, seven methods", "**not yet run**, needs a GPU", "–", "–"])
     seeds = len(record["config"]["seeds"])
+    wins, best = lora_against_chains(ranks)
+    direct, at = ranks["results"]["lora_trained_at_rank_k"]["accuracy"], ranks["results"]["summary"][0]["k"].index(16)
+    chain = next(
+        x for x in ranks["results"]["summary"] if (x["method"], x["r"], x["T"]) == ("RAC-LoRA, frozen B", 1, 50)
+    )
     return (
-        f"MNIST, the papers' setting: a small network trained on digits 0-4, then fine-tuned on 5-9 with rank 1. Accuracy in percent, {seeds} seeds.\n\n"
+        f"MNIST, the papers' setting: a small network trained on digits 0-4, then fine-tuned on 5-9 with rank 1. Accuracy in percent, {seeds} seeds. "
+        "LoRA, COLA and RAC-LoRA start from a random B and a zero A, the better of their two variants.\n\n"
         + table(["Method", "ours, mean ± std", "RAC-LoRA paper", "Bernoulli-LoRA paper"], rows)
         + "\n![Accuracy and weight error against the rank of the compiled adapter](experiments/results/serving_rank.png)\n\n"
-        "All variants, including those that do worse, with commands and raw data: [experiments/README.md](experiments/README.md).\n"
+        f"Compiling a rank-1 RAC-LoRA chain of 50 blocks to rank 16 moves its accuracy from {chain['merged_accuracy']:.1f} to {chain['accuracy'][at]:.1f}. **But plain LoRA trained at the "
+        f"serving rank beats every compiled chain at {wins} we tried** (3 seeds; at rank 16: {direct[at]:.1f} against {best[at]:.1f}). On this task a "
+        f"chain only pays off if training itself must stay at a small rank: LoRA trained at rank 1 reaches {direct[0]:.1f}, the compiled chain {chain['accuracy'][at]:.1f}. "
+        "All variants, commands and raw data: [experiments/README.md](experiments/README.md).\n"
     )
 
 

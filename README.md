@@ -45,21 +45,21 @@ vllm serve Qwen/Qwen2.5-0.5B --enable-lora --max-lora-rank 64 --lora-modules min
 
 <!-- Results: written by experiments/make_tables.py. -->
 
-MNIST, the papers' setting: a small network trained on digits 0-4, then fine-tuned on 5-9 with rank 1. Accuracy in percent, 5 seeds.
+MNIST, the papers' setting: a small network trained on digits 0-4, then fine-tuned on 5-9 with rank 1. Accuracy in percent, 5 seeds. LoRA, COLA and RAC-LoRA start from a random B and a zero A, the better of their two variants.
 
 | Method | ours, mean ± std | RAC-LoRA paper | Bernoulli-LoRA paper |
 | --- | --- | --- | --- |
-| Full fine-tuning | 98.3 ± 0.2 | 98.0 | 99.5 |
-| LoRA | 90.1 ± 0.4 | 87.0 | 89.8 |
-| COLA | 96.5 ± 0.1 | 96.2 | 96.5 |
-| RAC-LoRA | 96.5 ± 0.2 | 96.1 | 96.5 |
+| Full fine-tuning | 98.3 ± 0.2 | 98.0 | 99.50 |
+| LoRA | 90.1 ± 0.4 | 87.0 | 89.82 |
+| COLA | 96.5 ± 0.1 | 96.2 | 96.55 |
+| RAC-LoRA | 96.5 ± 0.2 | 96.1 | 96.49 |
 | Bernoulli-LoRA, p = 0.5 | 95.5 ± 0.3 | – | – |
-| Bernoulli-LoRA, p = 0.99 | 96.5 ± 0.1 | – | 96.5 |
+| Bernoulli-LoRA, p = 0.99 | 96.5 ± 0.1 | – | 96.46 |
 | Qwen2.5-0.5B on RTE and MRPC, seven methods | **not yet run**, needs a GPU | – | – |
 
 ![Accuracy and weight error against the rank of the compiled adapter](experiments/results/serving_rank.png)
 
-All variants, including those that do worse, with commands and raw data: [experiments/README.md](experiments/README.md).
+Compiling a rank-1 RAC-LoRA chain of 50 blocks to rank 16 moves its accuracy from 96.5 to 96.3. **But plain LoRA trained at the serving rank beats every compiled chain at all 7 ranks we tried** (3 seeds; at rank 16: 98.0 against 97.2). On this task a chain only pays off if training itself must stay at a small rank: LoRA trained at rank 1 reaches 89.8, the compiled chain 96.3. All variants, commands and raw data: [experiments/README.md](experiments/README.md).
 
 <!-- End of the results. -->
 

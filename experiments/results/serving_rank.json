@@ -1,9 +1,9 @@
 {
- "command": "python experiments/serving_rank.py --jobs 2",
- "commit": "4d950f1fef3ae8c214783217350a7cef22190f89",
+ "command": "python experiments/serving_rank.py --jobs 1",
+ "commit": "b7a9373d869fa1ce1827dad9f3d093558ef66cd2",
  "uncommitted_changes": false,
- "finished": "2026-12-26T13:46:25+00:00",
- "wall_seconds": 959.6,
+ "finished": "2026-12-26T14:19:11+00:00",
+ "wall_seconds": 1875.4,
  "machine": {
   "cpu": "Intel64 Family 6 Model 142 Stepping 12, GenuineIntel",
   "gpu": null,
@@ -723,6 +723,35 @@
     "k_for_weight_error_below_1_percent": 64
    }
   ],
+  "lora_trained_at_rank_k": {
+   "k": [
+    1,
+    2,
+    4,
+    8,
+    16,
+    32,
+    64
+   ],
+   "accuracy": [
+    89.84433809916179,
+    94.69245076179504,
+    96.66049679120381,
+    97.52451578776042,
+    98.03881247838338,
+    98.36796323458354,
+    98.58739574750264
+   ],
+   "accuracy_std": [
+    0.27930174618797604,
+    0.673552610694838,
+    0.2983505746179515,
+    0.09501706530210231,
+    0.16628269104582452,
+    0.07788534173671822,
+    0.16628244523550698
+   ]
+  },
   "runs": [
    {
     "method": "Full fine-tuning",
@@ -772,6 +801,40 @@
       "accuracy": 98.33367466926575,
       "worst_error": 0.0,
       "total_error": 0.0
+     }
+    ]
+   },
+   {
+    "method": "LoRA trained at rank k",
+    "seed": 0,
+    "ranks": [
+     {
+      "k": 1,
+      "accuracy": 89.54947590827942
+     },
+     {
+      "k": 2,
+      "accuracy": 94.85702514648438
+     },
+     {
+      "k": 4,
+      "accuracy": 96.95535898208618
+     },
+     {
+      "k": 8,
+      "accuracy": 97.63423204421997
+     },
+     {
+      "k": 16,
+      "accuracy": 98.18967580795288
+     },
+     {
+      "k": 32,
+      "accuracy": 98.4571099281311
+     },
+     {
+      "k": 64,
+      "accuracy": 98.39538931846619
      }
     ]
    },
@@ -1523,6 +1586,40 @@
     ]
    },
    {
+    "method": "LoRA trained at rank k",
+    "seed": 1,
+    "ranks": [
+     {
+      "k": 1,
+      "accuracy": 89.87862467765808
+     },
+     {
+      "k": 2,
+      "accuracy": 93.95186305046082
+     },
+     {
+      "k": 4,
+      "accuracy": 96.3587760925293
+     },
+     {
+      "k": 8,
+      "accuracy": 97.46965765953064
+     },
+     {
+      "k": 16,
+      "accuracy": 97.86052107810974
+     },
+     {
+      "k": 32,
+      "accuracy": 98.31310510635376
+     },
+     {
+      "k": 64,
+      "accuracy": 98.68339896202087
+     }
+    ]
+   },
+   {
     "method": "RAC-LoRA, frozen B",
     "r": 1,
     "T": 5,
@@ -2266,6 +2363,40 @@
       "accuracy": 98.41596484184265,
       "worst_error": 0.0,
       "total_error": 0.0
+     }
+    ]
+   },
+   {
+    "method": "LoRA trained at rank k",
+    "seed": 2,
+    "ranks": [
+     {
+      "k": 1,
+      "accuracy": 90.10491371154785
+     },
+     {
+      "k": 2,
+      "accuracy": 95.26846408843994
+     },
+     {
+      "k": 4,
+      "accuracy": 96.66735529899597
+     },
+     {
+      "k": 8,
+      "accuracy": 97.46965765953064
+     },
+     {
+      "k": 16,
+      "accuracy": 98.06624054908752
+     },
+     {
+      "k": 32,
+      "accuracy": 98.33367466926575
+     },
+     {
+      "k": 64,
+      "accuracy": 98.68339896202087
      }
     ]
    },
