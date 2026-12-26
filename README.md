@@ -43,7 +43,13 @@ vllm serve Qwen/Qwen2.5-0.5B --enable-lora --max-lora-rank 64 --lora-modules min
 `compile` picks the smallest rank the engine supports that keeps every layer's relative weight error below `--tol`, prints the
 `--max-lora-rank` to use, and writes `certificate.json`. If no supported rank is enough, it says so and suggests merging instead.
 
+<!-- Results: written by experiments/make_tables.py. -->
 
+## Results
+
+See [experiments/README.md](experiments/README.md).
+
+<!-- End of the results. -->
 
 ## Limitations
 

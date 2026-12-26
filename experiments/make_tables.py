@@ -1,4 +1,4 @@
-"""Write the result tables in experiments/README.md from the raw JSON files, so that no number is typed by hand.
+"""Write the result tables in experiments/README.md and README.md from the raw JSON files, so no number is typed by hand.
 
 python experiments/make_tables.py
 """
@@ -8,8 +8,9 @@ from pathlib import Path
 from typing import Any
 
 HERE = Path(__file__).resolve().parent
-PAGE = HERE / "README.md"
+PAGE, FRONT = HERE / "README.md", HERE.parent / "README.md"
 MARK = "<!-- Everything below is written by experiments/make_tables.py. Do not edit it by hand. -->"
+FRONT_MARKS = ("<!-- Results: written by experiments/make_tables.py. -->", "<!-- End of the results. -->")
 
 
 def load(name: str) -> dict[str, Any] | None:
@@ -149,10 +150,45 @@ def serving_rank() -> str:
     return text + provenance("serving_rank", record) + "\n" + table(header, rows) + "\n" + note
 
 
+def front_results() -> str:
+    """The short version for the project's README: one table and one plot."""
+    text = "## Results\n\n"
+    record, ranks = load("mnist"), load("serving_rank")
+    if record is None or ranks is None:
+        return text + "See [experiments/README.md](experiments/README.md).\n"
+    shown = {
+        "Full fine-tuning": "Full fine-tuning",
+        "LoRA, B random": "LoRA",
+        "COLA, B random": "COLA",
+        "RAC-LoRA, frozen B": "RAC-LoRA",
+        "Bernoulli-LoRA, p=0.5": "Bernoulli-LoRA, p = 0.5",
+        "Bernoulli-LoRA, p=0.99": "Bernoulli-LoRA, p = 0.99",
+    }
+    rows = [
+        [shown[x["method"]], f"{x['mean']:.1f} ± {x['std']:.1f}", number(x["rac_lora_paper"]), number(x["bernoulli_lora_paper"])]
+        for x in record["results"]["summary"] if x["method"] in shown and x["reset_optimizer"] is not True
+    ]  # fmt: skip
+    if load("llm") is None:
+        rows.append(["Qwen2.5-0.5B on RTE and MRPC, seven methods", "**not yet run**, needs a GPU", "–", "–"])
+    seeds = len(record["config"]["seeds"])
+    return (
+        f"MNIST, the papers' setting: a small network trained on digits 0-4, then fine-tuned on 5-9 with rank 1. Accuracy in percent, {seeds} seeds.\n\n"
+        + table(["Method", "ours, mean ± std", "RAC-LoRA paper", "Bernoulli-LoRA paper"], rows)
+        + "\n![Accuracy and weight error against the rank of the compiled adapter](experiments/results/serving_rank.png)\n\n"
+        "All variants, including those that do worse, with commands and raw data: [experiments/README.md](experiments/README.md).\n"
+    )
+
+
 def render(page: str) -> str:
     return page.split(MARK)[0] + MARK + "\n\n" + "\n".join([quadratic(), mnist(), llm(), serving_rank()])
 
 
+def render_front(page: str) -> str:
+    start, end = FRONT_MARKS
+    return page.split(start)[0] + start + "\n\n" + front_results() + "\n" + end + page.split(end)[1]
+
+
 if __name__ == "__main__":
-    PAGE.write_text(render(PAGE.read_text("utf-8")), "utf-8", newline="\n")
-    print("wrote", PAGE)
+    for path, write in ((PAGE, render), (FRONT, render_front)):
+        path.write_text(write(path.read_text("utf-8")), "utf-8", newline="\n")
+        print("wrote", path)

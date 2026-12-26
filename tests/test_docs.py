@@ -32,6 +32,8 @@ def test_the_result_tables_match_the_raw_results():
     script = load_script(ROOT / "experiments/make_tables.py")
     page = script.PAGE.read_text("utf-8")
     assert page == script.render(page), "run experiments/make_tables.py"
+    front = script.FRONT.read_text("utf-8")
+    assert front == script.render_front(front), "run experiments/make_tables.py"
 
 
 def test_the_measured_rate_ignores_rounding_noise(monkeypatch):
