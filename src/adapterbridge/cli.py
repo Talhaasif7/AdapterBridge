@@ -15,14 +15,17 @@ from rich.console import Console
 from rich.markup import escape
 from rich.table import Table
 
+from adapterbridge.core.compiler import CERTIFICATE, CompileError, compile_chain
 from adapterbridge.core.inspector import AdapterInspector
+from adapterbridge.core.spectrum import Spectrum
+from adapterbridge.core.spectrum import analyze as analyze_update
 from adapterbridge.models.report import IssueSeverity, RemediationAction
 from adapterbridge.rules import available_targets
 from adapterbridge.version import __version__
 
 app = typer.Typer(
     name="adapterbridge",
-    help="Check and repair LoRA adapters for inference engines.",
+    help="Check, analyse and compile LoRA adapters and LoRA chains.",
     add_completion=False,
     no_args_is_help=True,
 )
@@ -146,6 +149,79 @@ def verify(
         console.print(f"[red]-[/] {escape(issue)}")
     if not result.success:
         raise typer.Exit(1)
+
+
+@app.command()
+def analyze(
+    path: str = typer.Option(..., "--path", "-p", help="Adapter directory or chain directory"),
+    format: str = typer.Option("text", "--format", "-f", help="text or json (json includes all singular values)"),
+    output: Path | None = typer.Option(None, "--output", "-o", help="Write the JSON to this file"),
+) -> None:
+    """Report the size, spectrum and rank of every layer's update, without forming dense matrices."""
+    if format not in ("text", "json"):
+        raise typer.BadParameter(f"unknown format '{format}'", param_hint="--format")
+    with _errors_exit_2():
+        result = analyze_update(path)
+        if output is not None:
+            output.write_text(result.model_dump_json(indent=2), "utf-8")
+    if format == "json":
+        if output is None:
+            print(result.model_dump_json(indent=2))
+        return
+    longest = max(len(layer.singular_values) for layer in result.layers)
+    ranks = [2**i for i in range(longest.bit_length()) if 2**i < longest][-6:]
+    table = Table(title=escape(path), caption="energy@k: share of the squared Frobenius norm kept at rank k")
+    for column in (
+        "Layer",
+        "Shape",
+        "Fro. norm",
+        "Spectral",
+        "Stable rank",
+        "Eff. rank",
+        *(f"energy@{k}" for k in ranks),
+    ):
+        table.add_column(column)
+
+    def row(s: Spectrum) -> list[str]:
+        shape = f"{s.shape[0]}x{s.shape[1]}" if s.shape else ""
+        cells = [escape(s.name), shape, f"{s.frobenius_norm:.4g}", f"{s.spectral_norm:.4g}"]
+        if s.energy is None or s.stable_rank is None or s.effective_rank is None:
+            return [*cells, *["zero update"] * (2 + len(ranks))]
+        kept = [f"{s.energy[min(k, len(s.energy)) - 1]:.4f}" for k in ranks]
+        return [*cells, f"{s.stable_rank:.2f}", f"{s.effective_rank:.2f}", *kept]
+
+    for layer in result.layers:
+        table.add_row(*row(layer))
+    table.add_section()
+    table.add_row(*row(result.overall))
+    console.print(table)
+
+
+@app.command("compile")
+def compile_command(
+    chain: str = typer.Option(..., "--chain", "-c", help="Chain directory written by adapterbridge.chain"),
+    dst: str = typer.Option(..., "--dst", "-d", help="Where to write the adapter"),
+    target: str = typer.Option(..., "--target", "-t", help=TARGET_HELP),
+    rank: int | None = typer.Option(None, "--rank", "-r", min=1, help="Compile to this rank"),
+    tol: float | None = typer.Option(None, "--tol", min=0, help="Largest relative weight error per layer [0.01]"),
+    overwrite: bool = typer.Option(False, "--overwrite", help="Replace --dst if it exists"),
+) -> None:
+    """Turn a training chain into one PEFT adapter, with a certificate of the exact weight error."""
+    if rank is not None and tol is not None:
+        raise typer.BadParameter("give --rank or --tol, not both")
+    try:
+        with _errors_exit_2():
+            result = compile_chain(chain, dst, target, rank, 0.01 if tol is None else tol, overwrite)
+    except CompileError as e:
+        console.print(f"[red]Not compiled:[/] {escape(str(e))}")
+        raise typer.Exit(1) from e
+    console.print(f"Compiled {result.chain_blocks} block(s) into one rank-{result.rank} adapter: {escape(dst)}")
+    console.print(f"Largest relative weight error of any layer: {result.worst_relative_frobenius_error:.3g}")
+    if result.server_flag:
+        console.print(f"Serve {result.target} with {result.server_flag} or higher.")
+    for warning in result.engine_warnings:
+        console.print(f"[yellow]Note:[/] {escape(warning)}")
+    console.print(f"{CERTIFICATE} certifies weight error, not task accuracy.")
 
 
 def _request(url: str, payload: dict | None = None) -> dict:
