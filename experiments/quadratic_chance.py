@@ -2,7 +2,7 @@
 
     python experiments/quadratic_chance.py [--smoke]
 
-For L/μ = 1 the bound is an equality, so a finite average lies above it about as often as below. This simulates the
+For L/μ = 1 the bound is an equality, so a finite average can fall on either side of it. This simulates the
 theory itself, W⁺ - W* = (I - b·bᵀ)(W - W*) with b uniform on the sphere (r = 1, p = 1), without using the library.
 It reports how often a batch of 30 runs exceeds the bound by 3 standard errors at some step, which is the
 criterion in quadratic.py, and the ratio of the mean over all runs to the bound.

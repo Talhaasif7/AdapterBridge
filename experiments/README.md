@@ -47,7 +47,7 @@ Mean over 30 seeds, 300 blocks. A smaller factor is faster. The measured factor 
 
 ![Quadratic](results/quadratic.png)
 
-For L/μ = 1 the bound is an equality, so an average over few seeds lies above it about as often as below. A simulation of the theory itself, without this library, flags 3.0% of batches of 30 seeds in the same way. Over all its 9000 runs, the mean divided by the bound is between 0.996 and 1.000 ([results/quadratic_chance.json](results/quadratic_chance.json)).
+For L/μ = 1 the bound is an equality, so an average over finitely many seeds can fall on either side of it. A simulation of the theory itself, without this library, flags 3.0% of batches of 30 seeds in the same way. Over all its 9000 runs, the mean divided by the bound is between 0.996 and 1.000 ([results/quadratic_chance.json](results/quadratic_chance.json)).
 
 ## 2. MNIST: pretrain on 0-4, fine-tune on 5-9, rank 1
 
