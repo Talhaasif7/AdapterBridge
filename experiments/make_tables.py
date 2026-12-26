@@ -10,6 +10,9 @@ from typing import Any
 HERE = Path(__file__).resolve().parent
 PAGE, FRONT = HERE / "README.md", HERE.parent / "README.md"
 MARK = "<!-- Everything below is written by experiments/make_tables.py. Do not edit it by hand. -->"
+# The README is also the page on PyPI, where relative links do not work.
+REPOSITORY = "https://github.com/Talhaasif7/adapterbridge/blob/main"
+RAW = "https://raw.githubusercontent.com/Talhaasif7/adapterbridge/main"
 FRONT_MARKS = ("<!-- Results: written by experiments/make_tables.py. -->", "<!-- End of the results. -->")
 
 
@@ -211,7 +214,7 @@ def front_results() -> str:
     text = "## Results\n\n"
     record, ranks = load("mnist"), load("serving_rank")
     if record is None or ranks is None:
-        return text + "See [experiments/README.md](experiments/README.md).\n"
+        return text + f"See [experiments/README.md]({REPOSITORY}/experiments/README.md).\n"
     shown = {
         "Full fine-tuning": "Full fine-tuning",
         "LoRA, B random": "LoRA",
@@ -236,11 +239,11 @@ def front_results() -> str:
         f"MNIST, the papers' setting: a small network trained on digits 0-4, then fine-tuned on 5-9 with rank 1. Accuracy in percent, {seeds} seeds. "
         "LoRA, COLA and RAC-LoRA start from a random B and a zero A, the better of their two variants.\n\n"
         + table(["Method", "ours, mean ± std", "RAC-LoRA paper", "Bernoulli-LoRA paper"], rows)
-        + "\n![Accuracy and weight error against the rank of the compiled adapter](experiments/results/serving_rank.png)\n\n"
+        + f"\n![Accuracy and weight error against the rank of the compiled adapter]({RAW}/experiments/results/serving_rank.png)\n\n"
         f"Compiling a rank-1 RAC-LoRA chain of 50 blocks to rank 16 moves its accuracy from {chain['merged_accuracy']:.1f} to {chain['accuracy'][at]:.1f}. **But plain LoRA trained at the "
         f"serving rank beats every compiled chain at {wins} we tried** (3 seeds; at rank 16: {direct[at]:.1f} against {best[at]:.1f}). On this task a "
         f"chain only pays off if training itself must stay at a small rank: LoRA trained at rank 1 reaches {direct[0]:.1f}, the compiled chain {chain['accuracy'][at]:.1f}. "
-        "All variants, commands and raw data: [experiments/README.md](experiments/README.md).\n"
+        f"All variants, commands and raw data: [experiments/README.md]({REPOSITORY}/experiments/README.md).\n"
     )
 
 

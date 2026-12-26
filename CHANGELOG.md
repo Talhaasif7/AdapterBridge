@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.3.0 (unreleased)
+## 0.3.0 (2026-12-26)
 
 ### If you used `fix` in 0.2.0, read this
 

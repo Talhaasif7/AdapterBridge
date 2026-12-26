@@ -53,6 +53,15 @@ def test_relative_links_exist(page):
         assert target.startswith("https://") or (page.parent / target).exists(), target
 
 
+def test_the_readme_links_also_work_on_pypi():
+    """PyPI shows the README without the repository around it, so every link must be a full address."""
+    targets = re.findall(r"\]\(([^)#\s]+)", (ROOT / "README.md").read_text("utf-8"))
+    assert [t for t in targets if not t.startswith("https://")] == []
+    repository = r"https://(?:github\.com/Talhaasif7/adapterbridge/blob|raw\.githubusercontent\.com/Talhaasif7/adapterbridge)/main/(.+)"
+    files = [match[1] for t in targets if (match := re.fullmatch(repository, t))]
+    assert len(files) > 5 and [f for f in files if not (ROOT / f).is_file()] == []
+
+
 def test_the_readme_quickstart_runs(tmp_path, monkeypatch):
     """Runs the README's code as written, except that the model is a tiny random one on disk."""
     torch = pytest.importorskip("torch")
