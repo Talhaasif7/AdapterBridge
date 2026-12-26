@@ -101,9 +101,33 @@ def mnist() -> str:
         "RAC-LoRA paper",
         "Bernoulli-LoRA paper",
     ]
-    note = (
-        f"Test accuracy in percent, {summary[0]['seeds']} seeds. The papers' columns are copied from their Table 3.\n"
-    )
+    ours = {x["method"]: x for x in summary if x["reset_optimizer"] is not True}
+    restarted = [
+        name for name in ours if name.startswith(("COLA", "RAC", "Bern")) and ours[name]["bernoulli_lora_paper"]
+    ]
+    gap = max(abs(ours[name]["median"] - ours[name]["bernoulli_lora_paper"]) for name in restarted)
+    frozen = [x["accuracy"] for x in record["results"]["runs"] if x["method"] == "Frozen B"]
+    note = f"""Test accuracy in percent, {summary[0]["seeds"]} seeds. The papers' columns are copied from their Table 3; the Bernoulli-LoRA paper
+reports medians of 20 seeds.
+
+**What it shows**
+
+* Restarting helps a lot at rank 1, and every low-rank method stays below full fine-tuning.
+* RAC-LoRA beats LoRA but is not more accurate than COLA, which trains both factors: {ours["RAC-LoRA, frozen B"]["mean"]:.2f} against
+  {ours["COLA, B random"]["mean"]:.2f} with B sampled, {ours["RAC-LoRA, frozen A"]["mean"]:.2f} against {ours["COLA, A random"]["mean"]:.2f} with A sampled.
+  What it offers instead is fewer trained parameters, and a convergence theorem for gradient descent.
+* Bernoulli-LoRA with p = 0.5 lands between the two RAC-LoRA variants. With p = 0.99 it matches the better one.
+* Resetting the optimizer at each restart, which the authors' code does not do, was slightly better on average for every method.
+
+**Differences from the papers**
+
+* COLA, RAC-LoRA and Bernoulli-LoRA are within {gap:.1f} points of the Bernoulli-LoRA paper's medians.
+* A frozen factor without restarts depends on one random direction for the whole run, so the seed matters: our standard deviations
+  are {ours["Frozen A"]["std"]:.1f} and {ours["Frozen B"]["std"]:.1f}, and the Bernoulli-LoRA paper reports 6.9 and 7.2. The RAC-LoRA paper's 81.6 is still
+  above our best seed, {max(frozen):.1f}. It gives no spread for this table, and we do not know the reason.
+* Our plain LoRA is better than in both papers, most of all with A sampled. We do not know why. Known differences in the setup are listed at the
+  top of `mnist.py`. The learning rate schedule is not the reason: with a constant rate every low-rank run gives exactly the same accuracy.
+"""
     return text + provenance("mnist", record) + "\n" + table(header, rows) + "\n" + note
 
 

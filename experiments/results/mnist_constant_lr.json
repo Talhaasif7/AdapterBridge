@@ -1,0 +1,578 @@
+{
+ "command": "python experiments/mnist.py --jobs 2 --constant-lr",
+ "commit": "15dc1abfb10cf2bbbe9aa444892d0083e7d3eb7b",
+ "uncommitted_changes": false,
+ "finished": "2026-12-26T14:01:37+00:00",
+ "wall_seconds": 897.3,
+ "machine": {
+  "cpu": "Intel64 Family 6 Model 142 Stepping 12, GenuineIntel",
+  "gpu": null,
+  "system": "Windows"
+ },
+ "versions": {
+  "adapterbridge": "0.3.0",
+  "python": "3.13.13",
+  "torch": "2.11.0+cpu",
+  "numpy": "2.4.4"
+ },
+ "config": {
+  "epochs": 50,
+  "seeds": [
+   0,
+   1,
+   2,
+   3,
+   4
+  ],
+  "lr": 0.0002,
+  "batch": 128,
+  "rank": 1,
+  "constant_lr": true
+ },
+ "results": {
+  "summary": [
+   {
+    "method": "No fine-tuning",
+    "reset_optimizer": null,
+    "mean": 35.219091176986694,
+    "median": 35.52767038345337,
+    "std": 1.4844594461646423,
+    "seeds": 5,
+    "rac_lora_paper": null,
+    "bernoulli_lora_paper": null
+   },
+   {
+    "method": "Full fine-tuning",
+    "reset_optimizer": null,
+    "mean": 98.38716149330139,
+    "median": 98.39538931846619,
+    "std": 0.15707608371315562,
+    "seeds": 5,
+    "rac_lora_paper": 98.0,
+    "bernoulli_lora_paper": 99.5
+   },
+   {
+    "method": "LoRA, A random",
+    "reset_optimizer": false,
+    "mean": 87.85846471786499,
+    "median": 88.15058469772339,
+    "std": 0.7110561731828832,
+    "seeds": 5,
+    "rac_lora_paper": 83.8,
+    "bernoulli_lora_paper": 85.69
+   },
+   {
+    "method": "COLA, A random",
+    "reset_optimizer": false,
+    "mean": 93.88191819190979,
+    "median": 93.78728866577148,
+    "std": 0.4764071255339993,
+    "seeds": 5,
+    "rac_lora_paper": 92.6,
+    "bernoulli_lora_paper": 93.32
+   },
+   {
+    "method": "Frozen A",
+    "reset_optimizer": false,
+    "mean": 68.9035165309906,
+    "median": 66.73523783683777,
+    "std": 6.47496423490883,
+    "seeds": 5,
+    "rac_lora_paper": 62.3,
+    "bernoulli_lora_paper": 64.04
+   },
+   {
+    "method": "RAC-LoRA, frozen A",
+    "reset_optimizer": false,
+    "mean": 93.56099605560303,
+    "median": 93.43756437301636,
+    "std": 0.5153236308794605,
+    "seeds": 5,
+    "rac_lora_paper": 92.0,
+    "bernoulli_lora_paper": 93.02
+   },
+   {
+    "method": "LoRA, B random",
+    "reset_optimizer": false,
+    "mean": 90.07200121879578,
+    "median": 90.10491371154785,
+    "std": 0.3792158705722719,
+    "seeds": 5,
+    "rac_lora_paper": 87.0,
+    "bernoulli_lora_paper": 89.82
+   },
+   {
+    "method": "COLA, B random",
+    "reset_optimizer": false,
+    "mean": 96.51512026786804,
+    "median": 96.50277495384216,
+    "std": 0.07914051274808194,
+    "seeds": 5,
+    "rac_lora_paper": 96.2,
+    "bernoulli_lora_paper": 96.55
+   },
+   {
+    "method": "Frozen B",
+    "reset_optimizer": false,
+    "mean": 69.27381157875061,
+    "median": 70.39703726768494,
+    "std": 4.962598791940452,
+    "seeds": 5,
+    "rac_lora_paper": 81.6,
+    "bernoulli_lora_paper": 74.52
+   },
+   {
+    "method": "RAC-LoRA, frozen B",
+    "reset_optimizer": false,
+    "mean": 96.4575183391571,
+    "median": 96.48220539093018,
+    "std": 0.18365574244967514,
+    "seeds": 5,
+    "rac_lora_paper": 96.1,
+    "bernoulli_lora_paper": 96.49
+   },
+   {
+    "method": "Bernoulli-LoRA, p=0.5",
+    "reset_optimizer": false,
+    "mean": 95.45361042022705,
+    "median": 95.55646777153015,
+    "std": 0.295261263623283,
+    "seeds": 5,
+    "rac_lora_paper": null,
+    "bernoulli_lora_paper": null
+   },
+   {
+    "method": "Bernoulli-LoRA, p=0.99",
+    "reset_optimizer": false,
+    "mean": 96.50277733802795,
+    "median": 96.46163582801819,
+    "std": 0.1172768357262043,
+    "seeds": 5,
+    "rac_lora_paper": null,
+    "bernoulli_lora_paper": 96.46
+   }
+  ],
+  "runs": [
+   {
+    "method": "No fine-tuning",
+    "seed": 0,
+    "reset_optimizer": null,
+    "accuracy": 35.52767038345337,
+    "seconds": 0.014647483825683594
+   },
+   {
+    "method": "Full fine-tuning",
+    "seed": 0,
+    "reset_optimizer": null,
+    "accuracy": 98.39538931846619,
+    "seconds": 21.646180629730225
+   },
+   {
+    "method": "LoRA, A random",
+    "seed": 0,
+    "reset_optimizer": false,
+    "accuracy": 88.17116022109985,
+    "seconds": 28.737706184387207
+   },
+   {
+    "method": "COLA, A random",
+    "seed": 0,
+    "reset_optimizer": false,
+    "accuracy": 93.68442893028259,
+    "seconds": 29.81321430206299
+   },
+   {
+    "method": "Frozen A",
+    "seed": 0,
+    "reset_optimizer": false,
+    "accuracy": 64.7809088230133,
+    "seconds": 26.516783475875854
+   },
+   {
+    "method": "RAC-LoRA, frozen A",
+    "seed": 0,
+    "reset_optimizer": false,
+    "accuracy": 93.27298998832703,
+    "seconds": 25.849982261657715
+   },
+   {
+    "method": "LoRA, B random",
+    "seed": 0,
+    "reset_optimizer": false,
+    "accuracy": 89.54947590827942,
+    "seconds": 29.57530188560486
+   },
+   {
+    "method": "COLA, B random",
+    "seed": 0,
+    "reset_optimizer": false,
+    "accuracy": 96.46163582801819,
+    "seconds": 29.462310314178467
+   },
+   {
+    "method": "Frozen B",
+    "seed": 0,
+    "reset_optimizer": false,
+    "accuracy": 60.70767045021057,
+    "seconds": 29.871047258377075
+   },
+   {
+    "method": "RAC-LoRA, frozen B",
+    "seed": 0,
+    "reset_optimizer": false,
+    "accuracy": 96.70849442481995,
+    "seconds": 28.23197364807129
+   },
+   {
+    "method": "Bernoulli-LoRA, p=0.5",
+    "seed": 0,
+    "reset_optimizer": false,
+    "accuracy": 95.67990303039551,
+    "seconds": 28.42231273651123
+   },
+   {
+    "method": "Bernoulli-LoRA, p=0.99",
+    "seed": 0,
+    "reset_optimizer": false,
+    "accuracy": 96.70849442481995,
+    "seconds": 28.63298487663269
+   },
+   {
+    "method": "No fine-tuning",
+    "seed": 1,
+    "reset_optimizer": null,
+    "accuracy": 34.29335653781891,
+    "seconds": 0.012764453887939453
+   },
+   {
+    "method": "Full fine-tuning",
+    "seed": 1,
+    "reset_optimizer": null,
+    "accuracy": 98.12795519828796,
+    "seconds": 21.526808500289917
+   },
+   {
+    "method": "LoRA, A random",
+    "seed": 1,
+    "reset_optimizer": false,
+    "accuracy": 88.72659802436829,
+    "seconds": 28.54992985725403
+   },
+   {
+    "method": "COLA, A random",
+    "seed": 1,
+    "reset_optimizer": false,
+    "accuracy": 93.43756437301636,
+    "seconds": 29.70968008041382
+   },
+   {
+    "method": "Frozen A",
+    "seed": 1,
+    "reset_optimizer": false,
+    "accuracy": 72.4336564540863,
+    "seconds": 26.47853422164917
+   },
+   {
+    "method": "RAC-LoRA, frozen A",
+    "seed": 1,
+    "reset_optimizer": false,
+    "accuracy": 92.94384121894836,
+    "seconds": 25.77231526374817
+   },
+   {
+    "method": "LoRA, B random",
+    "seed": 1,
+    "reset_optimizer": false,
+    "accuracy": 89.87862467765808,
+    "seconds": 29.579340934753418
+   },
+   {
+    "method": "COLA, B random",
+    "seed": 1,
+    "reset_optimizer": false,
+    "accuracy": 96.50277495384216,
+    "seconds": 29.45282220840454
+   },
+   {
+    "method": "Frozen B",
+    "seed": 1,
+    "reset_optimizer": false,
+    "accuracy": 73.15367460250854,
+    "seconds": 29.774336338043213
+   },
+   {
+    "method": "RAC-LoRA, frozen B",
+    "seed": 1,
+    "reset_optimizer": false,
+    "accuracy": 96.19419574737549,
+    "seconds": 28.177435874938965
+   },
+   {
+    "method": "Bernoulli-LoRA, p=0.5",
+    "seed": 1,
+    "reset_optimizer": false,
+    "accuracy": 95.49475312232971,
+    "seconds": 28.42637300491333
+   },
+   {
+    "method": "Bernoulli-LoRA, p=0.99",
+    "seed": 1,
+    "reset_optimizer": false,
+    "accuracy": 96.46163582801819,
+    "seconds": 28.556657552719116
+   },
+   {
+    "method": "No fine-tuning",
+    "seed": 2,
+    "reset_optimizer": null,
+    "accuracy": 36.72083914279938,
+    "seconds": 0.017987966537475586
+   },
+   {
+    "method": "Full fine-tuning",
+    "seed": 2,
+    "reset_optimizer": null,
+    "accuracy": 98.53939414024353,
+    "seconds": 30.83942723274231
+   },
+   {
+    "method": "LoRA, A random",
+    "seed": 2,
+    "reset_optimizer": false,
+    "accuracy": 87.10141777992249,
+    "seconds": 30.00067663192749
+   },
+   {
+    "method": "COLA, A random",
+    "seed": 2,
+    "reset_optimizer": false,
+    "accuracy": 94.69245076179504,
+    "seconds": 31.04175901412964
+   },
+   {
+    "method": "Frozen A",
+    "seed": 2,
+    "reset_optimizer": false,
+    "accuracy": 62.22999095916748,
+    "seconds": 29.39424180984497
+   },
+   {
+    "method": "RAC-LoRA, frozen A",
+    "seed": 2,
+    "reset_optimizer": false,
+    "accuracy": 94.23986673355103,
+    "seconds": 29.4620840549469
+   },
+   {
+    "method": "LoRA, B random",
+    "seed": 2,
+    "reset_optimizer": false,
+    "accuracy": 90.10491371154785,
+    "seconds": 32.18680286407471
+   },
+   {
+    "method": "COLA, B random",
+    "seed": 2,
+    "reset_optimizer": false,
+    "accuracy": 96.60563468933105,
+    "seconds": 31.357842206954956
+   },
+   {
+    "method": "Frozen B",
+    "seed": 2,
+    "reset_optimizer": false,
+    "accuracy": 69.94445323944092,
+    "seconds": 28.835915565490723
+   },
+   {
+    "method": "RAC-LoRA, frozen B",
+    "seed": 2,
+    "reset_optimizer": false,
+    "accuracy": 96.48220539093018,
+    "seconds": 29.074867010116577
+   },
+   {
+    "method": "Bernoulli-LoRA, p=0.5",
+    "seed": 2,
+    "reset_optimizer": false,
+    "accuracy": 95.5976128578186,
+    "seconds": 28.29180383682251
+   },
+   {
+    "method": "Bernoulli-LoRA, p=0.99",
+    "seed": 2,
+    "reset_optimizer": false,
+    "accuracy": 96.44106030464172,
+    "seconds": 28.653837203979492
+   },
+   {
+    "method": "No fine-tuning",
+    "seed": 3,
+    "reset_optimizer": null,
+    "accuracy": 36.391690373420715,
+    "seconds": 0.021914005279541016
+   },
+   {
+    "method": "Full fine-tuning",
+    "seed": 3,
+    "reset_optimizer": null,
+    "accuracy": 98.39538931846619,
+    "seconds": 30.504594564437866
+   },
+   {
+    "method": "LoRA, A random",
+    "seed": 3,
+    "reset_optimizer": false,
+    "accuracy": 87.14256286621094,
+    "seconds": 30.078563451766968
+   },
+   {
+    "method": "COLA, A random",
+    "seed": 3,
+    "reset_optimizer": false,
+    "accuracy": 93.78728866577148,
+    "seconds": 30.926987171173096
+   },
+   {
+    "method": "Frozen A",
+    "seed": 3,
+    "reset_optimizer": false,
+    "accuracy": 66.73523783683777,
+    "seconds": 29.166221141815186
+   },
+   {
+    "method": "RAC-LoRA, frozen A",
+    "seed": 3,
+    "reset_optimizer": false,
+    "accuracy": 93.91071796417236,
+    "seconds": 29.293501615524292
+   },
+   {
+    "method": "LoRA, B random",
+    "seed": 3,
+    "reset_optimizer": false,
+    "accuracy": 90.53692817687988,
+    "seconds": 32.23905634880066
+   },
+   {
+    "method": "COLA, B random",
+    "seed": 3,
+    "reset_optimizer": false,
+    "accuracy": 96.58506512641907,
+    "seconds": 31.335750818252563
+   },
+   {
+    "method": "Frozen B",
+    "seed": 3,
+    "reset_optimizer": false,
+    "accuracy": 72.16622233390808,
+    "seconds": 28.994898080825806
+   },
+   {
+    "method": "RAC-LoRA, frozen B",
+    "seed": 3,
+    "reset_optimizer": false,
+    "accuracy": 96.48220539093018,
+    "seconds": 29.244903802871704
+   },
+   {
+    "method": "Bernoulli-LoRA, p=0.5",
+    "seed": 3,
+    "reset_optimizer": false,
+    "accuracy": 95.55646777153015,
+    "seconds": 27.941175937652588
+   },
+   {
+    "method": "Bernoulli-LoRA, p=0.99",
+    "seed": 3,
+    "reset_optimizer": false,
+    "accuracy": 96.48220539093018,
+    "seconds": 28.344793796539307
+   },
+   {
+    "method": "No fine-tuning",
+    "seed": 4,
+    "reset_optimizer": null,
+    "accuracy": 33.1618994474411,
+    "seconds": 0.012117147445678711
+   },
+   {
+    "method": "Full fine-tuning",
+    "seed": 4,
+    "reset_optimizer": null,
+    "accuracy": 98.47767949104309,
+    "seconds": 23.483710050582886
+   },
+   {
+    "method": "LoRA, A random",
+    "seed": 4,
+    "reset_optimizer": false,
+    "accuracy": 88.15058469772339,
+    "seconds": 23.876171350479126
+   },
+   {
+    "method": "COLA, A random",
+    "seed": 4,
+    "reset_optimizer": false,
+    "accuracy": 93.80785822868347,
+    "seconds": 25.15288519859314
+   },
+   {
+    "method": "Frozen A",
+    "seed": 4,
+    "reset_optimizer": false,
+    "accuracy": 78.33778858184814,
+    "seconds": 22.93746042251587
+   },
+   {
+    "method": "RAC-LoRA, frozen A",
+    "seed": 4,
+    "reset_optimizer": false,
+    "accuracy": 93.43756437301636,
+    "seconds": 22.779014110565186
+   },
+   {
+    "method": "LoRA, B random",
+    "seed": 4,
+    "reset_optimizer": false,
+    "accuracy": 90.29006361961365,
+    "seconds": 23.041771173477173
+   },
+   {
+    "method": "COLA, B random",
+    "seed": 4,
+    "reset_optimizer": false,
+    "accuracy": 96.42049074172974,
+    "seconds": 23.234778881072998
+   },
+   {
+    "method": "Frozen B",
+    "seed": 4,
+    "reset_optimizer": false,
+    "accuracy": 70.39703726768494,
+    "seconds": 21.777092456817627
+   },
+   {
+    "method": "RAC-LoRA, frozen B",
+    "seed": 4,
+    "reset_optimizer": false,
+    "accuracy": 96.42049074172974,
+    "seconds": 22.98439884185791
+   },
+   {
+    "method": "Bernoulli-LoRA, p=0.5",
+    "seed": 4,
+    "reset_optimizer": false,
+    "accuracy": 94.93931531906128,
+    "seconds": 22.954081296920776
+   },
+   {
+    "method": "Bernoulli-LoRA, p=0.99",
+    "seed": 4,
+    "reset_optimizer": false,
+    "accuracy": 96.42049074172974,
+    "seconds": 23.235743522644043
+   }
+  ]
+ }
+}
