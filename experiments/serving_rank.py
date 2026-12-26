@@ -4,8 +4,9 @@
 
 Uses the MNIST task of experiment 2. Every run trains for the same number of epochs; the chain length T says how often
 the update is merged and restarted. The chain is then compiled to rank k with `adapterbridge compile`, and the
-compiled adapter is applied to the base model and tested. "Full fine-tuning" is the reference: its weight change,
-cut to rank k by a dense SVD.
+compiled adapter is applied to the base model and tested. There are two references. "Full fine-tuning" is its weight
+change, cut to rank k by a dense SVD. "LoRA trained at rank k" is what a compiled chain has to beat: plain
+LoRA that trains at the serving rank from the start, with the same optimizer, learning rate and number of epochs.
 """
 
 import copy
@@ -25,6 +26,7 @@ from adapterbridge.core.compiler import compile_chain
 from adapterbridge.core.factors import load_adapter
 
 RANKS = [1, 2, 4, 8, 16, 32, 64]
+LORA = "LoRA trained at rank k"
 METHODS = {
     "RAC-LoRA, frozen B": ("rac", 1.0),
     "Bernoulli-LoRA, p=0.5": ("bernoulli", 0.5),
@@ -72,6 +74,14 @@ def dense_rows(base: nn.Module, tuned: nn.Module, data: dict) -> list[dict[str, 
     return rows
 
 
+def lora_rows(data: dict, seed: int, epochs: int) -> list[dict[str, Any]]:
+    rows = []
+    for k in RANKS:
+        model = finetune(data, seed, epochs, "lora", 1.0, None, r=k)[0]
+        rows.append(dict(k=k, accuracy=evaluate(model, data["test_b"])[1]))
+    return rows
+
+
 def one_seed(seed: int, smoke: bool, epochs: int, ranks: list[int], lengths: list[int]) -> list[dict[str, Any]]:
     torch.set_num_threads(1)
     data = load(smoke)
@@ -80,7 +90,8 @@ def one_seed(seed: int, smoke: bool, epochs: int, ranks: list[int], lengths: lis
     fit(tuned, None, data, "b", epochs, seed)
     merged = evaluate(tuned, data["test_b"])[1]
     results = [dict(method="Full fine-tuning", r=None, T=None, seed=seed, merged_accuracy=merged,
-                    ranks=dense_rows(base, tuned, data))]  # fmt: skip
+                    ranks=dense_rows(base, tuned, data)),
+               dict(method=LORA, seed=seed, ranks=lora_rows(data, seed, epochs))]  # fmt: skip
     for name, (method, p) in METHODS.items():
         for r in ranks:
             for T in lengths:
@@ -113,9 +124,11 @@ def main() -> None:
         with multiprocessing.get_context("spawn").Pool(args.jobs) as pool:
             runs = [row for part in pool.imap(work, config["seeds"]) for row in part]
 
-    summary = []
-    for key in dict.fromkeys((x["method"], x["r"], x["T"]) for x in runs):
-        group = [x for x in runs if (x["method"], x["r"], x["T"]) == key]
+    lora = np.array([[row["accuracy"] for row in x["ranks"]] for x in runs if x["method"] == LORA])
+    lora_summary = dict(k=RANKS, accuracy=lora.mean(0).tolist(), accuracy_std=lora.std(0, ddof=len(lora) > 1).tolist())
+    compiled, summary = [x for x in runs if x["method"] != LORA], []
+    for key in dict.fromkeys((x["method"], x["r"], x["T"]) for x in compiled):
+        group = [x for x in compiled if (x["method"], x["r"], x["T"]) == key]
         accuracy = np.array([[row["accuracy"] for row in x["ranks"]] for x in group])
         merged = np.array([x["merged_accuracy"] for x in group])
         error = np.array([[row["worst_error"] for row in x["ranks"]] for x in group])
@@ -134,7 +147,9 @@ def main() -> None:
             )
         )  # fmt: skip
         print({k: v for k, v in summary[-1].items() if not isinstance(v, list)})
-    path = save("serving_rank", args.smoke, config, dict(summary=summary, runs=runs))
+    path = save(
+        "serving_rank", args.smoke, config, dict(summary=summary, lora_trained_at_rank_k=lora_summary, runs=runs)
+    )
 
     figure, (left, right) = axes(2, "MNIST: accuracy and weight error after compiling a chain to rank k")
     longest = max(config["chain_lengths"])
@@ -145,6 +160,7 @@ def main() -> None:
         label = row["method"] + ("" if row["T"] is None else f" (r = 1, T = {row['T']})")
         left.plot(RANKS, row["accuracy"], label=label, **style)
         right.plot(RANKS, row["total_weight_error"], label=label, **style)
+    left.plot(RANKS, lora_summary["accuracy"], color="#666666", linestyle="--", marker="x", markersize=6, label=LORA)
     for ax in (left, right):
         ax.set_xscale("log", base=2)
         ax.set_xticks(RANKS, [str(k) for k in RANKS])

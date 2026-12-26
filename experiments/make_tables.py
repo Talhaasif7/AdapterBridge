@@ -131,7 +131,9 @@ def serving_rank() -> str:
         return text + "Not yet run.\n"
     summary = record["results"]["summary"]
     ranks = summary[0]["k"]
-    rows = [
+    direct = record["results"]["lora_trained_at_rank_k"]
+    rows = [["LoRA trained at rank k", "k", "–", "–", *map(number, direct["accuracy"]), "–", "–"]]
+    rows += [
         [x["method"], str(x["r"] or "–"), str(x["T"] or "–"), number(x["merged_accuracy"]), *map(number, x["accuracy"]),
          str(x["k_for_mean_accuracy_within_half_a_point"] or "none"), str(x["k_for_weight_error_below_1_percent"] or "none")]
         for x in summary
@@ -148,7 +150,8 @@ def serving_rank() -> str:
     note = (
         f"Test accuracy in percent after compiling to rank k, mean of {len(record['config']['seeds'])} seeds. All runs train for "
         f"{record['config']['epochs']} epochs; T is the number of blocks. The last two columns are the smallest tested k whose mean "
-        "accuracy is within 0.5 points of the merged model, and whose worst layer has a relative weight error of at most 1%.\n\n"
+        "accuracy is within 0.5 points of the merged model, and whose worst layer has a relative weight error of at most 1%. "
+        "The first row is not compiled: it is plain LoRA, trained at each rank from the start.\n\n"
         "![Serving rank](results/serving_rank.png)\n"
     )
     return text + provenance("serving_rank", record) + "\n" + table(header, rows) + "\n" + note
