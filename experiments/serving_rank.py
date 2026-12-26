@@ -139,10 +139,12 @@ def main() -> None:
     figure, (left, right) = axes(2, "MNIST: accuracy and weight error after compiling a chain to rank k")
     longest = max(config["chain_lengths"])
     shown = [x for x in summary if x["r"] in (None, 1) and x["T"] in (None, longest)]
-    for colour, row in zip(COLOURS, shown, strict=False):
+    # Some curves lie on top of each other: open markers of different shape and size keep them all visible.
+    for colour, marker, size, row in zip(COLOURS, "osD^", (6, 11, 5, 8), shown, strict=False):
+        style = dict(color=colour, marker=marker, markersize=size, markerfacecolor="none", markeredgewidth=1.5)
         label = row["method"] + ("" if row["T"] is None else f" (r = 1, T = {row['T']})")
-        left.plot(RANKS, row["accuracy"], color=colour, marker="o", markersize=5, label=label)
-        right.plot(RANKS, row["total_weight_error"], color=colour, marker="o", markersize=5, label=label)
+        left.plot(RANKS, row["accuracy"], label=label, **style)
+        right.plot(RANKS, row["total_weight_error"], label=label, **style)
     for ax in (left, right):
         ax.set_xscale("log", base=2)
         ax.set_xticks(RANKS, [str(k) for k in RANKS])

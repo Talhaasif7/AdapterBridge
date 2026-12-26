@@ -16,7 +16,7 @@ from tensor names. PEFT needs that prefix, and so do the vLLM versions that 0.2.
 - `adapterbridge compile`: turn a chain into one PEFT adapter, with a certificate of the exact weight error.
 - `adapterbridge analyze`: norms, stable rank, effective rank and energy per rank, computed from the factors.
 - Engine rules as versioned files. Each rule links to the engine source line it comes from.
-- `docs/theory.md`, `docs/related_work.md`, and four experiments with their raw results.
+- `docs/theory.md`, `docs/related_work.md`, and four experiments with raw results. The language model experiment has not been run yet.
 - `adapterbridge --version`, and `--overwrite` for `fix`.
 
 ### Fixed
