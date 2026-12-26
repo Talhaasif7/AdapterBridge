@@ -1,73 +1,72 @@
-# AdapterBridge Python SDK Reference
+# Python reference
 
-The `adapterbridge` Python SDK provides programmatic access to inspection, auto-repair, and dry-run verification engines.
+## Training a chain
 
----
+`adapterbridge.chain` needs `pip install adapterbridge[train]`.
 
-## SDK Usage Example
+`ChainConfig` has these fields:
 
-```python
-from adapterbridge import AdapterInspector, TargetEngine
+| Field | Meaning |
+|---|---|
+| `method` | `"lora"`, `"cola"`, `"rac"` or `"bernoulli"` |
+| `target_modules` | layer names or suffixes, matched as PEFT does |
+| `r`, `alpha` | rank and scaling; the update is `(alpha/r)·B·A` |
+| `p` | probability that a block samples `B` and trains `A`; otherwise it samples `A` and trains `B`. Must be 0 or 1 except for `"bernoulli"`. Default 0, which is LoRA's usual start |
+| `block_steps` | optimizer steps per block; `None` means a single block |
+| `sketch`, `gaussian_std` | `"orthonormal"` (default) or `"gaussian"` with that standard deviation |
+| `reset_optimizer` | clear the factors' optimizer state at each restart (default `True`) |
+| `seed` | the sketches and the choice of side depend only on this |
 
-# 1. Initialize Inspector
-inspector = AdapterInspector(
-    checkpoint_path="./runs/checkpoint-500",
-    target_engine=TargetEngine.VLLM,
-)
+`Chain(model, config)` replaces the target layers in place and freezes everything else. Then:
 
-# 2. Run Diagnostics
-report = inspector.run_diagnostics()
+* `chain.parameters()`: pass these to the optimizer. Both factors are included, because the trained side can change.
+* `chain.step(optimizer)`: call after every `optimizer.step()`.
+* `chain.finish()`: merge the last block and restore plain `nn.Linear` layers.
+* `chain.save(path)`: also works in the middle of a block.
+* `Chain.load(model, path)`: continue. `model` must hold the original base weights. Restore the optimizer state yourself.
 
-if not report.is_compatible:
-    print(f"Validation failed with {len(report.errors)} errors.")
-    for err in report.errors:
-        print(f"[{err.code}] {err.message}")
+With the Hugging Face Trainer, add `ChainCallback(chain)` from `adapterbridge.integrations.hf_trainer`. It saves the chain with every
+checkpoint and at the end. To resume, build the chain with `Chain.load(model, "checkpoint-N/chain")` and call
+`trainer.train(resume_from_checkpoint="checkpoint-N")`.
 
-    # 3. Apply Auto-Repair
-    plan = inspector.auto_repair(
-        destination_path="./runs/checkpoint-500-ready",
-        fallback_base_model="meta-llama/Llama-3.1-8B-Instruct",
-    )
-    print(f"Repaired files written to: {plan.output_path}")
+Only `torch.nn.Linear` layers in float32 or float64 are supported. Use autocast to train in half precision. Quantized bases,
+tied weights and other layer types raise an error. Multi-GPU training is untested.
 
-# 4. Run Dry-Run Verification
-result = inspector.verify_dry_run(tensor_parallel_size=2)
-print(f"Dry-run status: {result.success} | Estimated RAM: {result.memory_estimate_mb} MB")
-```
-
----
-
-## Custom Target Profile Authoring
-
-You can author third-party target profiles without forking core AdapterBridge by implementing `BaseTargetProfile` and registering via Python entry-points.
+## Analysing and compiling
 
 ```python
-from adapterbridge.models.manifest import CheckpointManifest
-from adapterbridge.models.report import ValidationReport, RemediationPlan
-from adapterbridge.models.target_spec import BaseTargetProfile
+from adapterbridge.core.compiler import compile_chain
+from adapterbridge.core.spectrum import analyze
 
-
-class CustomEngineProfile(BaseTargetProfile):
-    @property
-    def engine_name(self) -> str:
-        return "custom_engine"
-
-    @property
-    def supported_engine_versions(self) -> str:
-        return ">=1.0.0"
-
-    def validate_manifest(self, manifest: CheckpointManifest) -> ValidationReport:
-        # Custom validation logic
-        ...
-
-    def generate_remediation_plan(self, manifest: CheckpointManifest, destination_path: str) -> RemediationPlan:
-        # Custom remediation logic
-        ...
+certificate = compile_chain("chain", "adapter", "vllm@0.36.0", tol=0.05)
+print(certificate.rank, certificate.worst_relative_frobenius_error)
+print(analyze("adapter").overall.stable_rank)
 ```
 
-### Entry Point Registration in `pyproject.toml`:
+`compile_chain` raises `CompileError` if the engine cannot serve a good enough adapter.
 
-```toml
-[project.entry-points."adapterbridge.targets"]
-custom_engine = "my_package.targets:CustomEngineProfile"
+## Checking
+
+```python
+from adapterbridge import AdapterInspector
+
+inspector = AdapterInspector("adapter", "vllm@0.36.0")
+report = inspector.run_diagnostics()  # report.is_compatible, report.errors, report.to_sarif()
+canary = inspector.run_canary_probe()  # canary.status is "passed", "failed" or "not_run"
 ```
+
+`verify_axolotl_checkpoint` and `verify_unsloth_export` in `adapterbridge.integrations` wrap the same check for training scripts.
+
+## Adding an engine
+
+Subclass `BaseTargetProfile` and register it under the entry point group `adapterbridge.targets`.
+[examples/02_custom_target_profile.py](../examples/02_custom_target_profile.py) is a complete example. The built-in engines cannot
+be replaced this way.
+
+## The chain format
+
+A chain folder holds `chain.json` and one `block_NNNNN.safetensors` per block. A block stores the trained factors only. The sampled
+factor is rebuilt from the seed and must match the SHA-256 recorded in training. The random numbers come from NumPy's
+`RandomState`, whose stream is frozen, and are rounded to multiples of 2⁻²⁰, so that small differences between math libraries
+do not change them. In the rare case that they still do, reading the chain fails with an error; compile it on the kind of
+machine that trained it.

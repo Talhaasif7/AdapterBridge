@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=61.0"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -8,11 +8,17 @@ dynamic = ["version"]
 description = "Check, analyse and compile LoRA adapters and LoRA chains for inference engines"
 readme = "README.md"
 authors = [{ name = "Talha Asif" }]
-license = { text = "Apache-2.0" }
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+keywords = ["lora", "peft", "fine-tuning", "low-rank", "optimization", "vllm"]
 requires-python = ">=3.10"
 classifiers = [
+    "Development Status :: 4 - Beta",
     "Programming Language :: Python :: 3",
-    "License :: OSI Approved :: Apache Software License",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
     "Operating System :: OS Independent",
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
 ]
@@ -37,6 +43,7 @@ dev = [
 
 [project.urls]
 Homepage = "https://github.com/Talhaasif7/adapterbridge"
+Changelog = "https://github.com/Talhaasif7/adapterbridge/blob/main/CHANGELOG.md"
 Issues = "https://github.com/Talhaasif7/adapterbridge/issues"
 
 [project.scripts]
@@ -63,6 +70,11 @@ target-version = "py310"
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "SIM", "RUF"]
 ignore = ["B008", "RUF001", "RUF002", "RUF003"]
+
+[tool.ruff.lint.per-file-ignores]
+# These two scripts are mostly long lines of prose.
+"scripts/write_rules_doc.py" = ["E501"]
+"experiments/make_tables.py" = ["E501"]
 
 [tool.mypy]
 packages = ["adapterbridge"]

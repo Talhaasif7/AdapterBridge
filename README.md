@@ -1,291 +1,82 @@
 # AdapterBridge
 
-**LoRA Checkpoint & Config Compatibility Engine for Enterprise Inference Runtimes**
+[![CI](https://github.com/Talhaasif7/adapterbridge/actions/workflows/ci.yml/badge.svg)](https://github.com/Talhaasif7/adapterbridge/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/adapterbridge.svg)](https://pypi.org/project/adapterbridge/)
 
-[![CI Workflow](https://img.shields.io/badge/CI%20Workflow-passing-brightgreen.svg)](https://github.com/adapterbridge/adapterbridge/actions)
-[![PyPI version](https://img.shields.io/pypi/v/adapterbridge.svg)](https://pypi.org/project/adapterbridge/)
-[![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
-[![Python Version](https://img.shields.io/badge/python-3.9%20%7C%203.10%20%7C%203.11%20%7C%203.12-blue)](https://www.python.org/)
-[![Docker Image](https://img.shields.io/badge/docker-ghcr.io%2Fadapterbridge-blue)](https://ghcr.io/adapterbridge/adapterbridge)
+**Train low-rank chains (RAC-LoRA, Bernoulli-LoRA) and compile them into one LoRA adapter that inference engines can serve.**
 
-AdapterBridge is an open-source pre-flight compatibility, validation, and remediation engine that eliminates runtime deployment failures when moving fine-tuned Low-Rank Adaptation (LoRA/QLoRA) checkpoints into production inference runtimes (**vLLM**, **SGLang**, **Ollama**, **TensorRT-LLM**).
-
----
-
-## Executive Summary & Case Study
-
-### 1. Problem Statement
-
-Post-training frameworks (Unsloth, Axolotl, LLaMA-Factory, Hugging Face PEFT) make fine-tuning open-weight foundation models (Llama 3.x, Qwen 2.5, Mistral, DeepSeek) accessible. However, exported checkpoint directories are frequently incompatible with production serving runtimes without manual intervention.
-
-Incompatibilities are typically discovered only **after** a deployment has already consumed compute resources:
-
-| Failure Mode | Root Cause | Downstream Impact |
-|---|---|---|
-| **Missing Config Files** | Training exports include `adapter_model.safetensors` + `adapter_config.json` only, omitting `config.json` or tokenizer bundles. | Serving engine process crashes at startup before accepting requests. |
-| **"Silent Dropping" Trap** | Runtime kernels discard `embed_tokens` and `lm_head` adapters while applying projection deltas. | Model loads without errors but fine-tuned behavior is silently stripped. |
-| **Upstream Engine Churn** | Hardcoded layer mapping rules break when vLLM or SGLang releases minor updates. | Validation rules lag upstream engine releases. |
-| **MoE 2D vs. 3D Stacked Keys** | Conflicting 2D per-expert weight matrices vs 3D fused expert tensors (`is_3d_lora_weight: true`). | Tensor dimension mismatches during expert routing. |
-| **State-Dict Key Drift** | Inconsistent framework prefixes (`base_model.model.model.layers.0...` vs. `model.layers.0...`). | Weight loading fails or silently drops layers. |
-| **Malformed Chat Templates** | Custom Jinja2 chat templates with syntax errors, double-BOS tokens (`<s><s>`), or delimiter leakage (`<|im_end|>`). | OpenAI-compatible `/v1/chat/completions` endpoint fails during request processing. |
-
----
-
-## High-Performance Architectural Enhancements
-
-```
-┌────────────────────────────────────────────────────────────────────────┐
-│             ADVANCED ADAPTERBRIDGE RE-ENGINEERED PIPELINE              │
-└──────────────────────────────────┬─────────────────────────────────────┘
-                                   │
-      ┌────────────────────────────┼────────────────────────────┐
-      ▼                            ▼                            ▼
-┌──────────────┐             ┌──────────────┐             ┌──────────────┐
-│  Lightweight │             │ Dynamic Spec │             │ Logit Canary │
-│ Engine Core  │             │ Cloud Sync   │             │ Verification │
-│ (Zero Torch, │             │ (Auto-fetch  │             │ (Micro CPU   │
-│  Pure Rust/  │             │  latest vLLM │             │  activation  │
-│  Safetensors)│             │  rule-sets)  │             │  assertion)  │
-└──────────────┘             └──────────────┘             └──────────────┘
-```
-
-1. **Zero-Torch Architecture (Ultra-Lightweight Core):**
-   - Core CLI, linting, header parsing, auto-fixing, and chat-template validation execute in pure Python using memory-mapped `safetensors` and `jinja2` (< 15MB base installation).
-   - Eliminates PyTorch/CUDA installation friction in CI/CD pipelines.
-
-2. **Dynamic Target Profiles via Remote Schema Sync:**
-   - Decouples target engine rules from Python package releases.
-   - Run `adapterbridge check --target vllm@0.6.4` to fetch or cache dynamic rule specifications.
-   - Use `adapterbridge sync` to refresh local rule specifications.
-
-3. **Logit Canary & Activation Probing (Zero-GPU Activation Check):**
-   - CPU micro-activation pass computing $\Delta \mathbf{h} = (\alpha / r) \mathbf{B}\mathbf{A}\mathbf{x}$ on memory-mapped safetensors.
-   - Asserts $\lVert\Delta \mathbf{h}\rVert_2 > \epsilon$ and flags silent module dropping (`embed_tokens`, `lm_head`).
-
-4. **MoE 2D vs. 3D Stacked Weight Inspector:**
-   - Analyzes Mixture-of-Experts (MoE) tensor layouts (DeepSeek-V3, Mixtral, Qwen-2.5-MoE).
-   - Validates 2D per-expert weight matrices (`experts.0.gate_proj`) against 3D fused expert tensors (`experts.gate_up_proj.weight`).
-
-5. **Direct Chat-Completion Round-Trip Tester:**
-   - Renders OpenAI-compatible payload messages (`{"messages": [...]}`) through Jinja templates.
-   - Asserts against delimiter leakage (`<|im_end|>`, `[INST]`), double-BOS token injection (`<s><s>`), and system instruction truncation.
-
----
-
-## System Architecture
-
-```
-+-------------------------------------------------------------+
-|                Presentation & Ingestion Layer               |
-|   CLI (Typer + Rich)   |  Python SDK  |  CI/CD Gatekeepers  |
-+-------------------------------+-----------------------------+
-                                |
-                                v
-+-------------------------------------------------------------+
-|                     AdapterBridge Core Engine               |
-|  +---------------+ +---------------+ +-------------------+  |
-|  | Dynamic Schema| | Zero-GPU      | | Logit Canary      |  |
-|  | Sync Manager  | | Safetensors   | | Activation      |  |
-|  | (vllm@0.6.4)  | | Header Engine | | Probe (||Δh||)  |  |
-|  +---------------+ +---------------+ +-------------------+  |
-|  +---------------+ +---------------+ +-------------------+  |
-|  | MoE 2D/3D     | | Chat Template | | Live Cluster      |  |
-|  | Stacked       | | Round-Trip    | | Endpoint        |  |
-|  | Inspector     | | Verifier      | | Doctor          |  |
-|  +---------------+ +---------------+ +-------------------+  |
-+-------------------------------+-----------------------------+
-                                |
-                                v
-+-------------------------------------------------------------+
-|                  Target Engine Specifications               |
-|   vLLM  |  SGLang  |  Ollama  |  TensorRT-LLM  | (Pluggable)|
-+-------------------------------------------------------------+
-```
-
----
-
-## Core Commands & Capabilities
-
-```
-                  +------------------+
-                  | Input Checkpoint |
-                  +--------+---------+
-                           |
-     +---------------------+---------------------+---------------------+
-     |                     |                     |                     |
-     v                     v                     v                     v
-+---------+           +---------+           +----------+          +----------+
-|  CHECK  |           |   FIX   |           |  DOCTOR  |          |   SYNC   |
-+---------+           +---------+           +----------+          +----------+
-Static Linter       One-Command           Live Endpoint         Dynamic Remote
-& Canary Probe      Auto-Remapper         Health Doctor         Schema Refresh
-```
-
-### 1. `adapterbridge check`
-Static schema inspection, versioned target rules (`vllm@0.6.4`), zero-GPU canary activation probing (`--canary`), and chat template round-trip testing (`--chat-test`).
-
-### 2. `adapterbridge fix`
-One-command automated normalizer and metadata synthesizer. Resolves base model lineage from Hugging Face Hub, fixes unsupported target modules, normalizes state-dict prefixes, and injects architecture-matched chat templates.
-
-### 3. `adapterbridge doctor`
-Operational health checker querying live, active inference endpoints (`/v1/models`, `/v1/chat/completions`) to verify that the cluster is actively serving adapter weights rather than silently falling back to the base model.
-
-### 4. `adapterbridge sync`
-Synchronizes remote target engine rule specifications into local schema cache.
-
----
-
-## Installation
-
-### Standard Ultra-Lightweight Core Installation (< 15MB)
+LoRA's update has rank at most `r`, so it can stall above the optimum. RAC-LoRA and Bernoulli-LoRA avoid this, with
+convergence proofs, by merging a fresh rank-`r` update after every block, so after `T` blocks the total update can have rank `r·T`. Inference engines limit the rank of an
+adapter, so AdapterBridge compiles the chain into one standard PEFT adapter and reports exactly how much of the update was lost.
 
 ```bash
-pip install adapterbridge
+pip install adapterbridge            # check, analyze, compile: no PyTorch needed
+pip install adapterbridge[train]     # adds chain training
 ```
 
-### Installation with PyTorch Meta-Tensor Dry-Run Support
-
-```bash
-pip install adapterbridge[verify]
-```
-
-### Development Installation
-
-```bash
-git clone https://github.com/adapterbridge/adapterbridge.git
-cd AdapterBridge
-pip install -e .[dev,verify]
-```
-
----
-
-## Usage Examples
-
-### Scenario 1: CLI Inspection and One-Command Fix
-
-```bash
-# 1. Run compatibility check with canary probing and chat testing
-adapterbridge check --path ./my-lora-adapter --target vllm@0.6.4 --canary --chat-test
-
-# 2. Execute automated fix
-adapterbridge fix --src ./my-lora-adapter --dst ./my-lora-vllm --target vllm
-
-# 3. Synchronize dynamic remote schemas
-adapterbridge sync
-
-# 4. Probe live running inference cluster endpoint
-adapterbridge doctor --endpoint http://vllm-service:8000/v1 --adapter-id sql-lora-v1
-```
-
----
-
-### Scenario 2: GitHub Actions CI/CD Gatekeeper
-
-Add `.github/workflows/adapterbridge-validate.yml`:
-
-```yaml
-name: Validate Adapter Deployment
-
-on:
-  push:
-    branches: [ main ]
-  pull_request:
-    branches: [ main ]
-
-jobs:
-  adapterbridge-preflight:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Validate Adapter Checkpoints
-        uses: adapterbridge/action-validate@v1
-        with:
-          checkpoint-path: ./checkpoints/latest
-          target-engine: vllm@0.6.4
-          fail-on-warning: false
-```
-
----
-
-### Scenario 3: Kubernetes Pre-Flight Init-Container
-
-Run as an init-container in Kubernetes pods to validate or auto-repair mounted adapter volumes before serving servers launch:
-
-```yaml
-initContainers:
-  - name: adapterbridge-preflight
-    image: ghcr.io/adapterbridge/adapterbridge-k8s:latest
-    env:
-      - name: ADAPTER_PATH
-        value: "/mnt/adapters/latest"
-      - name: TARGET_ENGINE
-        value: "vllm@0.6.4"
-      - name: AUTO_FIX
-        value: "true"
-    volumeMounts:
-      - name: adapter-volume
-        mountPath: /mnt/adapters
-```
-
----
-
-### Scenario 4: Training Framework Integration (Unsloth / Axolotl)
+## Quickstart
 
 ```python
-from adapterbridge.integrations.unsloth import verify_unsloth_export
+import torch
+from transformers import AutoModelForCausalLM
+from adapterbridge.chain import Chain, ChainConfig
 
-# Post-export hook in Unsloth fine-tuning pipeline
-verify_unsloth_export("outputs/lora_model", target_engine="vllm@0.6.4", raise_on_error=True)
+model = AutoModelForCausalLM.from_pretrained("Qwen/Qwen2.5-0.5B", dtype=torch.float32)
+config = ChainConfig(method="bernoulli", p=0.5, r=8, alpha=8, block_steps=50, target_modules=["q_proj", "v_proj"])
+chain = Chain(model, config)
+optimizer = torch.optim.AdamW(chain.parameters(), lr=1e-3)
+for batch in batches:  # your data: dicts with input_ids, attention_mask and labels
+    model(**batch).loss.backward()
+    optimizer.step()
+    optimizer.zero_grad()
+    chain.step(optimizer)  # every 50 steps: merge, draw a new random factor, restart
+chain.finish()
+chain.save("chain")
 ```
 
----
-
-## Python SDK Reference
-
-```python
-from adapterbridge import AdapterInspector, TargetEngine
-
-# Initialize inspector with versioned target engine
-inspector = AdapterInspector(
-    checkpoint_path="./checkpoints/my-adapter",
-    target_engine="vllm@0.6.4",
-)
-
-# Run Diagnostics
-report = inspector.run_diagnostics()
-
-# Run Canary Activation Probe
-canary_res = inspector.run_canary_probe()
-print(f"Canary probe passed: {canary_res.passed}, delta norm: {canary_res.activation_delta_norm}")
-
-# Run Chat Template Round-Trip Test
-chat_res = inspector.run_chat_test()
-print(f"Chat roundtrip status: {chat_res.success}")
-
-# Auto-repair checkpoint
-if not report.is_compatible:
-    plan = inspector.auto_repair(
-        destination_path="./checkpoints/my-adapter-repaired",
-        fallback_base_model="meta-llama/Llama-3.1-8B-Instruct",
-    )
+```bash
+adapterbridge compile --chain chain --dst adapter --target vllm@0.36.0 --tol 0.05
+adapterbridge check --path adapter --target vllm@0.36.0 --canary
+vllm serve Qwen/Qwen2.5-0.5B --enable-lora --max-lora-rank 64 --lora-modules mine=adapter
 ```
 
----
+`compile` picks the smallest rank the engine supports that keeps every layer's relative weight error below `--tol`, prints the
+`--max-lora-rank` to use, and writes `certificate.json`. If no supported rank is enough, it says so and suggests merging instead.
 
-## Target Engine Specification Matrix
 
-| Feature / Requirement | vLLM (`vllm`) | SGLang (`sglang`) | Ollama (`ollama`) | TensorRT-LLM (`tensorrt`) |
-|---|---|---|---|---|
-| `config.json` | Required (`model_type`, `hidden_size`) | Required | Converted into Modelfile | Required |
-| `adapter_config.json` | Standard PEFT schema | Standard PEFT schema | Converted to GGUF adapter | Mapped to TRT LoRA layers |
-| Unsupported Target Modules | `embed_tokens`, `lm_head` | `embed_tokens` | None | None |
-| MoE Weight Format | Fused 3D stacked weights (`is_3d_lora_weight: true`) | Fused 3D stacked weights | 2D per-expert matrices | Fused 3D stacked weights |
-| Chat Template | Jinja2 (`tokenizer_config.json`) | Jinja2 (Radix format) | Ollama `TEMPLATE` string | Formatted prompt template |
-| Dynamic Schema Sync | Enabled (`vllm@0.6.4`) | Enabled (`sglang@0.2.0`) | Enabled | Enabled |
 
----
+## Limitations
 
-## License
+- **The certificate is about weights, not accuracy.** Measure accuracy on your task after compiling.
+- **The convergence bound covers gradient descent with orthonormal sketches.** Real training uses AdamW, which it does not cover. See
+  [docs/theory.md](docs/theory.md).
+- **No engine was started in our tests.** Engine rules were read from engine source at fixed versions
+  ([docs/target_engines.md](docs/target_engines.md)). Compiled adapters are loaded and compared in real PEFT.
+- Training supports float32 `nn.Linear` layers on one device. Quantized base models are refused, so QLoRA is not supported yet.
 
-AdapterBridge is released under the [Apache 2.0 License](LICENSE).
+This is an independent implementation. It is not affiliated with or endorsed by KAUST or the authors of the papers.
+
+## What is in the box
+
+| Command | What it does |
+|---|---|
+| `adapterbridge compile` | turns a chain into one PEFT adapter, with a certificate |
+| `adapterbridge analyze` | norms, stable rank, effective rank and energy per rank for an adapter or chain |
+| `adapterbridge check` | checks an adapter against source-cited rules for vLLM, SGLang, TensorRT-LLM and Ollama |
+| `adapterbridge fix` | restores PEFT tensor names, for example in adapters damaged by version 0.2.0 |
+| `adapterbridge verify`, `doctor` | size estimate from file headers; ask a running server whether it serves the adapter |
+
+`ChainConfig(method=...)` covers `"lora"`, `"cola"` (train both factors, restart), `"rac"` (RAC-LoRA) and `"bernoulli"` (Bernoulli-LoRA).
+There is also a callback for the Hugging Face Trainer.
+
+Documentation: [Python](docs/sdk_reference.md) · [command line](docs/cli_reference.md) · [theory](docs/theory.md) ·
+[engine rules](docs/target_engines.md) · [pipelines](docs/cicd_integration.md) · [related work](docs/related_work.md) ·
+[experiments](experiments/README.md) · [changelog](CHANGELOG.md)
+
+## Citation
+
+Please cite the method you use: RAC-LoRA ([Malinovsky et al., 2024](https://arxiv.org/abs/2410.08305)), Bernoulli-LoRA
+([Sokolov et al., 2025](https://arxiv.org/abs/2508.03820)), COLA ([Xia et al., 2024](https://arxiv.org/abs/2401.04151)), LoRA
+([Hu et al., 2021](https://arxiv.org/abs/2106.09685)). For this software, see [CITATION.cff](CITATION.cff).
+
+Apache 2.0 license.

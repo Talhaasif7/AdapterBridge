@@ -1,0 +1,33 @@
+cff-version: 1.2.0
+message: If you use this software, please cite it, and cite the papers whose methods you use.
+title: "AdapterBridge: train low-rank chains and compile them into servable LoRA adapters"
+type: software
+authors:
+  - family-names: Asif
+    given-names: Talha
+repository-code: https://github.com/Talhaasif7/adapterbridge
+license: Apache-2.0
+version: 0.3.0
+references:
+  - type: article
+    title: "Randomized Asymmetric Chain of LoRA: The First Meaningful Theoretical Framework for Low-Rank Adaptation"
+    authors:
+      - {family-names: Malinovsky, given-names: Grigory}
+      - {family-names: Michieli, given-names: Umberto}
+      - {family-names: Hammoud, given-names: Hasan Abed Al Kader}
+      - {family-names: Ceritli, given-names: Taha}
+      - {family-names: Elesedy, given-names: Hayder}
+      - {family-names: Ozay, given-names: Mete}
+      - {family-names: Richtárik, given-names: Peter}
+    year: 2024
+    url: https://arxiv.org/abs/2410.08305
+  - type: article
+    title: "Bernoulli-LoRA: A Theoretical Framework for Randomized Low-Rank Adaptation"
+    authors:
+      - {family-names: Sokolov, given-names: Igor}
+      - {family-names: Sadiev, given-names: Abdurakhmon}
+      - {family-names: Demidovich, given-names: Yury}
+      - {family-names: Al-Qahtani, given-names: Fawaz S}
+      - {family-names: Richtárik, given-names: Peter}
+    year: 2025
+    url: https://arxiv.org/abs/2508.03820

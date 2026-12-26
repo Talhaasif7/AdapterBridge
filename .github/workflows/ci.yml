@@ -46,7 +46,7 @@ jobs:
       - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
       - run: pip install -e .[train,dev] transformers accelerate peft
       - run: python -c "import torch, transformers, accelerate, peft"
-      - run: pytest tests/test_train_chain.py tests/test_train_hf.py
+      - run: pytest tests/test_train_chain.py tests/test_train_hf.py tests/test_docs.py
 
   wheel:
     # Installs only the built wheel and its declared dependencies, away from the source tree.
@@ -70,6 +70,18 @@ jobs:
           clean/bin/adapterbridge --help
           clean/bin/adapterbridge check --path sample_adapter --target vllm@0.36.0 --canary
           if clean/bin/python -c "import torch"; then echo "torch must not be a core dependency"; exit 1; fi
+
+  container:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t adapterbridge .
+      - run: docker run --rm -v "$PWD/examples/sample_adapter:/workspace/adapter:ro" adapterbridge check --path adapter --target vllm
+      - name: The init container passes a good adapter and blocks a missing one
+        run: |
+          init() { docker run --rm --entrypoint adapterbridge-init -v "$PWD/examples:/workspace/examples:ro" -e "ADAPTER_PATH=$1" adapterbridge; }
+          init examples/sample_adapter
+          if init examples/missing; then echo "a missing adapter must block"; exit 1; fi
 
   action:
     # Runs this repository's own GitHub Action on the sample adapter.

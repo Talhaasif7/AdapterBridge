@@ -34,6 +34,11 @@ def _git(*args: str) -> str:
     return subprocess.run(["git", *args], cwd=HERE, capture_output=True, text=True, check=True).stdout.strip()
 
 
+# Read when the run starts: the repository may move on while it is running.
+COMMIT = _git("rev-parse", "HEAD")
+UNCOMMITTED = bool(_git("status", "--porcelain", "--", ":/src", ":/experiments/*.py"))
+
+
 def save(name: str, smoke: bool, config: dict[str, Any], results: Any) -> Path:
     """Write results/<name>.json with everything needed to repeat the run."""
     RESULTS.mkdir(exist_ok=True)
@@ -41,8 +46,8 @@ def save(name: str, smoke: bool, config: dict[str, Any], results: Any) -> Path:
     gpu = torch.cuda.get_device_name() if torch.cuda.is_available() else None
     record = {
         "command": shlex.join(["python", f"experiments/{Path(sys.argv[0]).name}", *sys.argv[1:]]),
-        "commit": _git("rev-parse", "HEAD"),
-        "uncommitted_changes": bool(_git("status", "--porcelain", "--", "src", "experiments/*.py")),
+        "commit": COMMIT,
+        "uncommitted_changes": UNCOMMITTED,
         "finished": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "wall_seconds": round(time.time() - START, 1),
         "machine": {"cpu": platform.processor(), "gpu": gpu, "system": platform.system()},
