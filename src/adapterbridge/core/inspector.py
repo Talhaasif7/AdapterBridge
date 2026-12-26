@@ -1,6 +1,7 @@
-"""Top-level SDK orchestration for checkpoint inspection, repair, and dry-run verification."""
+"""The main Python entry point: inspect, check and repair one adapter."""
 
-from typing import Optional, Union
+from adapterbridge.core.canary import CanaryResult, execute_canary_probe
+from adapterbridge.core.chat_tester import ChatRoundTripResult, execute_chat_roundtrip_test
 from adapterbridge.core.dry_run import run_dry_run_verification
 from adapterbridge.core.lineage import scan_checkpoint
 from adapterbridge.core.remapper import execute_remediation_plan
@@ -11,56 +12,45 @@ from adapterbridge.targets.registry import get_target_profile
 
 
 class AdapterInspector:
-    """Primary SDK entry point for evaluating and remediating LoRA checkpoints."""
+    """Inspect the adapter at `checkpoint_path` for `target_engine` ('vllm', 'vllm@0.6.4', ...)."""
 
-    def __init__(self, checkpoint_path: str, target_engine: Union[TargetEngine, str]):
-        self.checkpoint_path = checkpoint_path
-        self.target_engine_str = target_engine.value if isinstance(target_engine, TargetEngine) else str(target_engine)
-        self.target_profile = get_target_profile(self.target_engine_str)
-        self._manifest: Optional[CheckpointManifest] = None
+    def __init__(self, checkpoint_path: str, target_engine: TargetEngine | str):
+        self.checkpoint_path = str(checkpoint_path)
+        name = target_engine.value if isinstance(target_engine, TargetEngine) else target_engine
+        self.target_profile = get_target_profile(name)
+        self._manifest: CheckpointManifest | None = None
 
     @property
     def manifest(self) -> CheckpointManifest:
-        """Lazy-loaded CheckpointManifest."""
         if self._manifest is None:
             self._manifest = scan_checkpoint(self.checkpoint_path)
         return self._manifest
 
     def run_diagnostics(self) -> ValidationReport:
-        """Perform static schema inspection and validation against the target profile."""
+        """Check the adapter against the engine's rules."""
         return self.target_profile.validate_manifest(self.manifest)
 
-    def run_canary_probe(self, unsupported_modules: Optional[list] = None):
-        """Execute zero-GPU micro activation probing."""
-        from adapterbridge.core.canary import execute_canary_probe
-        return execute_canary_probe(self.manifest, unsupported_modules=unsupported_modules)
+    def run_canary_probe(self) -> CanaryResult:
+        """Check that every layer has a finite, non-zero update."""
+        return execute_canary_probe(self.checkpoint_path)
 
-    def run_chat_test(self, messages: Optional[list] = None):
-        """Execute chat template round-trip rendering and tokenization test."""
-        from adapterbridge.core.chat_tester import execute_chat_roundtrip_test
-        if not self.manifest.chat_template_str:
-            from adapterbridge.core.chat_tester import ChatRoundTripResult
-            return ChatRoundTripResult(success=False, issues=["Checkpoint has no chat_template defined in tokenizer_config.json."])
+    def run_chat_test(self, messages: list[dict[str, str]] | None = None) -> ChatRoundTripResult:
+        """Render the adapter's own chat template, if it ships one."""
+        if self.manifest.chat_template_str is None:
+            return ChatRoundTripResult(success=False, issues=["Not run: the adapter ships no chat template."])
         return execute_chat_roundtrip_test(self.manifest.chat_template_str, messages=messages)
 
     def auto_repair(
-        self, destination_path: str, fallback_base_model: Optional[str] = None
+        self, destination_path: str, fallback_base_model: str | None = None, overwrite: bool = False
     ) -> RemediationPlan:
-        """Generate and execute a non-destructive remediation plan."""
-        current_manifest = self.manifest
-        if fallback_base_model and not current_manifest.base_model_id:
-            current_manifest = current_manifest.model_copy(
-                update={"base_model_id": fallback_base_model}
-            )
-
-        plan = self.target_profile.generate_remediation_plan(
-            manifest=current_manifest, destination_path=destination_path
-        )
-        if plan.is_executable and plan.operations:
-            execute_remediation_plan(current_manifest, plan)
-
+        """Write a repaired copy to `destination_path`. Writes nothing if there is nothing to repair."""
+        if any("does not exist" in e for e in self.manifest.validation_errors):
+            raise FileNotFoundError(self.manifest.validation_errors[0])
+        plan = self.target_profile.generate_remediation_plan(self.manifest, destination_path, fallback_base_model)
+        if plan.operations:
+            execute_remediation_plan(self.manifest, plan, overwrite=overwrite)
         return plan
 
     def verify_dry_run(self, tensor_parallel_size: int = 1) -> VerificationResult:
-        """Perform zero-GPU mock dry-run simulation."""
+        """Estimate memory and check shapes from the headers."""
         return run_dry_run_verification(self.manifest, tensor_parallel_size=tensor_parallel_size)
