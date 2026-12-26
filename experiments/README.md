@@ -6,7 +6,8 @@ that only shows the script works; its numbers mean nothing and are not kept.
     pip install -e .[train] matplotlib
     python experiments/quadratic.py          # 1. measured convergence and the theoretical bound
     python experiments/quadratic_chance.py   #    how often a finite average exceeds an exact bound
-    python experiments/mnist.py --jobs 2     # 2. the MNIST setting of both papers
+    python experiments/mnist.py --jobs 2     # 2. the MNIST setting of both papers, with the learning rate schedule of the authors' code
+    python experiments/mnist.py --jobs 2 --constant-lr   #    the same with the fixed learning rate the papers describe
     python experiments/llm.py                # 3. Qwen2.5-0.5B on two GLUE tasks: needs a GPU, transformers and datasets
     python experiments/serving_rank.py --jobs 2   # 4. compiled rank against accuracy and weight error
     python experiments/make_tables.py        # rewrites the tables below
@@ -51,7 +52,24 @@ For L/μ = 1 the bound is an equality, so an average over finitely many seeds ca
 
 ## 2. MNIST: pretrain on 0-4, fine-tune on 5-9, rank 1
 
-Not yet run.
+`python experiments/mnist.py --jobs 2`, commit `4d950f1`, 93 minutes. Raw data: [results/mnist.json](results/mnist.json)
+
+| Method | ours, mean ± std | ours, median | ours, constant learning rate | ours, optimizer reset at restarts | RAC-LoRA paper | Bernoulli-LoRA paper |
+| --- | --- | --- | --- | --- | --- | --- |
+| No fine-tuning | 35.2 ± 1.5 | 35.5 | – | – | – | – |
+| Full fine-tuning | 98.3 ± 0.2 | 98.3 | – | – | 98.0 | 99.50 |
+| LoRA, A random | 87.9 ± 0.7 | 88.2 | – | – | 83.8 | 85.69 |
+| COLA, A random | 93.9 ± 0.5 | 93.8 | – | 94.4 ± 0.6 | 92.6 | 93.32 |
+| Frozen A | 68.9 ± 6.5 | 66.7 | – | – | 62.3 | 64.04 |
+| RAC-LoRA, frozen A | 93.6 ± 0.5 | 93.4 | – | 94.0 ± 0.5 | 92.0 | 93.02 |
+| LoRA, B random | 90.1 ± 0.4 | 90.1 | – | – | 87.0 | 89.82 |
+| COLA, B random | 96.5 ± 0.1 | 96.5 | – | 96.9 ± 0.2 | 96.2 | 96.55 |
+| Frozen B | 69.3 ± 5.0 | 70.4 | – | – | 81.6 | 74.52 |
+| RAC-LoRA, frozen B | 96.5 ± 0.2 | 96.5 | – | 96.7 ± 0.2 | 96.1 | 96.49 |
+| Bernoulli-LoRA, p=0.5 | 95.5 ± 0.3 | 95.6 | – | 96.1 ± 0.2 | – | – |
+| Bernoulli-LoRA, p=0.99 | 96.5 ± 0.1 | 96.5 | – | 96.7 ± 0.2 | – | 96.46 |
+
+Test accuracy in percent, 5 seeds. The papers' columns are copied from their Table 3.
 
 ## 3. Qwen2.5-0.5B on RTE and MRPC
 
@@ -59,4 +77,24 @@ Not yet run.
 
 ## 4. What rank does a chain need at serving time? (MNIST)
 
-Not yet run.
+`python experiments/serving_rank.py --jobs 2`, commit `4d950f1`, 16 minutes. Raw data: [results/serving_rank.json](results/serving_rank.json)
+
+| Trained with | r | T | merged | k=1 | k=2 | k=4 | k=8 | k=16 | k=32 | k=64 | k for accuracy −0.5 | k for 1% weight error |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Full fine-tuning | – | – | 98.3 | 45.1 | 69.1 | 81.5 | 92.9 | 97.0 | 98.2 | 98.3 | 32 | 64 |
+| RAC-LoRA, frozen B | 1 | 5 | 93.2 | 59.1 | 77.0 | 91.7 | 93.2 | 93.2 | 93.2 | 93.2 | 8 | 8 |
+| RAC-LoRA, frozen B | 1 | 50 | 96.5 | 49.0 | 66.8 | 91.3 | 95.3 | 96.3 | 96.5 | 96.5 | 16 | 64 |
+| RAC-LoRA, frozen B | 4 | 5 | 97.2 | 48.4 | 73.3 | 92.1 | 96.3 | 97.2 | 97.2 | 97.2 | 16 | 32 |
+| RAC-LoRA, frozen B | 4 | 50 | 98.0 | 57.8 | 72.6 | 89.6 | 95.7 | 97.1 | 97.9 | 98.0 | 32 | 64 |
+| Bernoulli-LoRA, p=0.5 | 1 | 5 | 90.3 | 57.3 | 60.7 | 86.2 | 90.3 | 90.3 | 90.3 | 90.3 | 8 | 8 |
+| Bernoulli-LoRA, p=0.5 | 1 | 50 | 95.6 | 52.3 | 67.8 | 81.4 | 92.0 | 94.8 | 95.6 | 95.6 | 32 | 64 |
+| Bernoulli-LoRA, p=0.5 | 4 | 5 | 96.5 | 54.0 | 63.3 | 77.7 | 91.8 | 96.3 | 96.5 | 96.5 | 16 | 32 |
+| Bernoulli-LoRA, p=0.5 | 4 | 50 | 98.0 | 56.8 | 72.4 | 86.0 | 94.6 | 96.8 | 97.7 | 98.0 | 32 | 64 |
+| COLA, B random | 1 | 5 | 94.4 | 72.5 | 87.0 | 93.1 | 94.4 | 94.4 | 94.4 | 94.4 | 8 | 8 |
+| COLA, B random | 1 | 50 | 96.5 | 49.6 | 68.1 | 92.0 | 95.3 | 96.3 | 96.6 | 96.5 | 16 | 64 |
+| COLA, B random | 4 | 5 | 97.3 | 52.0 | 72.0 | 92.4 | 96.4 | 97.2 | 97.3 | 97.3 | 16 | 32 |
+| COLA, B random | 4 | 50 | 98.0 | 58.0 | 71.9 | 90.1 | 95.8 | 97.1 | 98.0 | 98.0 | 32 | 64 |
+
+Test accuracy in percent after compiling to rank k, mean of 3 seeds. All runs train for 50 epochs; T is the number of blocks. The last two columns are the smallest tested k whose mean accuracy is within 0.5 points of the merged model, and whose worst layer has a relative weight error of at most 1%.
+
+![Serving rank](results/serving_rank.png)

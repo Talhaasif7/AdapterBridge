@@ -45,9 +45,21 @@ vllm serve Qwen/Qwen2.5-0.5B --enable-lora --max-lora-rank 64 --lora-modules min
 
 <!-- Results: written by experiments/make_tables.py. -->
 
-## Results
+MNIST, the papers' setting: a small network trained on digits 0-4, then fine-tuned on 5-9 with rank 1. Accuracy in percent, 5 seeds.
 
-See [experiments/README.md](experiments/README.md).
+| Method | ours, mean ± std | RAC-LoRA paper | Bernoulli-LoRA paper |
+| --- | --- | --- | --- |
+| Full fine-tuning | 98.3 ± 0.2 | 98.0 | 99.5 |
+| LoRA | 90.1 ± 0.4 | 87.0 | 89.8 |
+| COLA | 96.5 ± 0.1 | 96.2 | 96.5 |
+| RAC-LoRA | 96.5 ± 0.2 | 96.1 | 96.5 |
+| Bernoulli-LoRA, p = 0.5 | 95.5 ± 0.3 | – | – |
+| Bernoulli-LoRA, p = 0.99 | 96.5 ± 0.1 | – | 96.5 |
+| Qwen2.5-0.5B on RTE and MRPC, seven methods | **not yet run**, needs a GPU | – | – |
+
+![Accuracy and weight error against the rank of the compiled adapter](experiments/results/serving_rank.png)
+
+All variants, including those that do worse, with commands and raw data: [experiments/README.md](experiments/README.md).
 
 <!-- End of the results. -->
 

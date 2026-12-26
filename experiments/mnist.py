@@ -1,13 +1,17 @@
 """Experiment 2: pretrain on digits 0-4, fine-tune on digits 5-9 with rank-1 updates.
 
-    python experiments/mnist.py [--smoke] [--jobs 2]
+    python experiments/mnist.py [--smoke] [--jobs 2] [--constant-lr]
 
 The setting of Table 3 in the RAC-LoRA paper and of Table 3 in the Bernoulli-LoRA paper: a 3-layer MLP
 (784-64-64-5), rank = alpha = 1, a merge after every epoch. Settings that the papers do not state are taken from
 the authors' public code (github.com/IgorSokoloff/Bernoulli-LoRA_experiments), reimplemented here:
-N(0, 1) sketches, AdamW with lr 2e-4 and weight decay 0.01, batch 128, 50 epochs, dropout 0.1, learning rate cut
-by 10 after 10 epochs without a better validation loss, and optimizer state kept across merges.
-Not reproduced: their early stopping (patience 40 of 50 epochs).
+N(0, 1) sketches, AdamW with weight decay 0.01, dropout 0.1, and optimizer state kept across merges.
+
+Learning rate: both papers say it is fixed at 2e-4. The code cuts it by 10 after 10 epochs without a better validation
+loss, except in full fine-tuning. The default here makes that cut for every method; --constant-lr never does.
+
+Other differences: the code starts all runs from one pretrained model, while each seed here pretrains its own (always
+with the cut). Their early stopping (patience 40 of 50 epochs) is left out.
 """
 
 import gzip
@@ -107,7 +111,9 @@ def evaluate(model: nn.Module, data: tuple[torch.Tensor, torch.Tensor]) -> tuple
     return F.cross_entropy(out, data[1]).item(), 100 * (out.argmax(1) == data[1]).float().mean().item()
 
 
-def fit(model: nn.Module, chain: Chain | None, data: dict, group: str, epochs: int, seed: int) -> None:
+def fit(
+    model: nn.Module, chain: Chain | None, data: dict, group: str, epochs: int, seed: int, constant_lr: bool = False
+) -> None:
     images, labels = data[f"train_{group}"]
     parameters = chain.parameters() if chain else model.parameters()
     optimizer = torch.optim.AdamW(parameters, lr=LR, weight_decay=WEIGHT_DECAY, fused=True)
@@ -120,7 +126,8 @@ def fit(model: nn.Module, chain: Chain | None, data: dict, group: str, epochs: i
             optimizer.zero_grad()
             if chain:
                 chain.step(optimizer)
-        schedule.step(evaluate(model, data[f"val_{group}"])[0])
+        if not constant_lr:
+            schedule.step(evaluate(model, data[f"val_{group}"])[0])
 
 
 def pretrained(data: dict, seed: int, epochs: int) -> nn.Sequential:
@@ -139,7 +146,15 @@ def pretrained(data: dict, seed: int, epochs: int) -> nn.Sequential:
 
 
 def finetune(
-    data: dict, seed: int, epochs: int, method: str, p: float, block_steps: int | None, r: int = 1, reset: bool = False
+    data: dict,
+    seed: int,
+    epochs: int,
+    method: str,
+    p: float,
+    block_steps: int | None,
+    r: int = 1,
+    reset: bool = False,
+    constant_lr: bool = False,
 ) -> tuple[nn.Module, Chain]:
     model = pretrained(data, seed, epochs)
     config = ChainConfig(
@@ -147,7 +162,7 @@ def finetune(
         reset_optimizer=reset, seed=seed,
     )  # fmt: skip
     chain = Chain(model, config, base_model="mnist-mlp")
-    fit(model, chain, data, "b", epochs, seed)
+    fit(model, chain, data, "b", epochs, seed, constant_lr)
     return chain.finish(), chain
 
 
@@ -155,7 +170,7 @@ def steps_per_epoch(data: dict) -> int:
     return -(-len(data["train_b"][0]) // BATCH)
 
 
-def one_seed(seed: int, smoke: bool, epochs: int) -> list[dict[str, Any]]:
+def one_seed(seed: int, smoke: bool, epochs: int, constant_lr: bool) -> list[dict[str, Any]]:
     torch.set_num_threads(1)
     data = load(smoke)
     rows = []
@@ -168,23 +183,29 @@ def one_seed(seed: int, smoke: bool, epochs: int) -> list[dict[str, Any]]:
     base = pretrained(data, seed, epochs)
     record("No fine-tuning", base, time.time())
     start = time.time()
-    fit(base, None, data, "b", epochs, seed)
+    fit(base, None, data, "b", epochs, seed, constant_lr)
     record("Full fine-tuning", base, start)
     for name, (method, p, restarts) in METHODS.items():
-        for reset in (False, True) if restarts else (False,):
+        for reset in (False, True) if restarts and not constant_lr else (False,):
             start = time.time()
             block = steps_per_epoch(data) if restarts else None
-            record(name, finetune(data, seed, epochs, method, p, block, reset=reset)[0], start, reset)
+            tuned = finetune(data, seed, epochs, method, p, block, reset=reset, constant_lr=constant_lr)[0]
+            record(name, tuned, start, reset)
     return rows
 
 
 def main() -> None:
-    args = parse_args(__doc__, jobs=dict(type=int, default=1, help="processes, one seed each"))
-    config = dict(
-        epochs=2 if args.smoke else 50, seeds=[0] if args.smoke else [0, 1, 2, 3, 4], lr=LR, batch=BATCH, rank=1
+    args = parse_args(
+        __doc__,
+        jobs=dict(type=int, default=1, help="processes, one seed each"),
+        constant_lr=dict(action="store_true", help="never cut the learning rate; writes mnist_constant_lr.json"),
     )
+    config = dict(
+        epochs=2 if args.smoke else 50, seeds=[0] if args.smoke else [0, 1, 2, 3, 4], lr=LR, batch=BATCH, rank=1,
+        constant_lr=args.constant_lr,
+    )  # fmt: skip
     load(args.smoke)
-    work = partial(one_seed, smoke=args.smoke, epochs=config["epochs"])
+    work = partial(one_seed, smoke=args.smoke, epochs=config["epochs"], constant_lr=args.constant_lr)
     if args.jobs == 1:
         rows = [row for seed in config["seeds"] for row in work(seed)]
     else:
@@ -202,7 +223,7 @@ def main() -> None:
             )
         )  # fmt: skip
         print(summary[-1])
-    save("mnist", args.smoke, config, dict(summary=summary, runs=rows))
+    save("mnist_constant_lr" if args.constant_lr else "mnist", args.smoke, config, dict(summary=summary, runs=rows))
 
 
 if __name__ == "__main__":

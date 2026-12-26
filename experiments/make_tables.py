@@ -79,20 +79,24 @@ def mnist() -> str:
         return text + "Not yet run.\n"
     summary = record["results"]["summary"]
     reset = {x["method"]: x for x in summary if x["reset_optimizer"] is True}
+    constant = {
+        x["method"]: x for x in (load("mnist_constant_lr") or {"results": {"summary": []}})["results"]["summary"]
+    }
     rows = []
     for x in summary:
         if x["reset_optimizer"] is True:
             continue
-        other = reset.get(x["method"])
+        fixed, other = constant.get(x["method"]), reset.get(x["method"])
         rows.append(
             [x["method"], f"{x['mean']:.1f} ± {x['std']:.1f}", f"{x['median']:.1f}",
-             f"{other['mean']:.1f} ± {other['std']:.1f}" if other else "–",
+             *(f"{y['mean']:.1f} ± {y['std']:.1f}" if y else "–" for y in (fixed, other)),
              number(x["rac_lora_paper"]), number(x["bernoulli_lora_paper"], 2)]
         )  # fmt: skip
     header = [
         "Method",
         "ours, mean ± std",
         "ours, median",
+        "ours, constant learning rate",
         "ours, optimizer reset at restarts",
         "RAC-LoRA paper",
         "Bernoulli-LoRA paper",
