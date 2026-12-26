@@ -35,6 +35,19 @@ jobs:
       - run: pip install -e .[dev]
       - run: pytest
 
+  train:
+    # The tests that need PyTorch. The import check stops a broken install from skipping them silently.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: pip install -e .[train,dev] transformers accelerate peft
+      - run: python -c "import torch, transformers, accelerate, peft"
+      - run: pytest tests/test_train_chain.py tests/test_train_hf.py
+
   wheel:
     # Installs only the built wheel and its declared dependencies, away from the source tree.
     runs-on: ubuntu-latest
