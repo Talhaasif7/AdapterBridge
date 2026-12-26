@@ -5,6 +5,7 @@ that only shows the script works; its numbers mean nothing and are not kept.
 
     pip install -e .[train] matplotlib
     python experiments/quadratic.py          # 1. measured convergence and the theoretical bound
+    python experiments/quadratic_chance.py   #    how often a finite average exceeds an exact bound
     python experiments/mnist.py --jobs 2     # 2. the MNIST setting of both papers
     python experiments/llm.py                # 3. Qwen2.5-0.5B on two GLUE tasks: needs a GPU, transformers and datasets
     python experiments/serving_rank.py --jobs 2   # 4. compiled rank against accuracy and weight error

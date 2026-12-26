@@ -45,6 +45,16 @@ def quadratic() -> str:
     header = ["L/μ", "r", "p", "λ_min", "measured factor per block", "bound", "mean above bound + 3 s.e.?"]
     seeds, blocks = len(record["config"]["seeds"]), record["config"]["blocks"]
     note = f"Mean over {seeds} seeds, {blocks} blocks. A smaller factor is faster.\n\n![Quadratic](results/quadratic.png)\n"
+    chance = load("quadratic_chance")
+    if chance is not None:
+        found = chance["results"]
+        low, high = min(found["mean_over_bound"].values()), max(found["mean_over_bound"].values())
+        note += (
+            "\nFor L/μ = 1 the bound is an equality, so an average over few seeds lies above it about as often as below. A "
+            f"simulation of the theory itself, without this library, flags {100 * found['share_of_batches_flagged']:.1f}% of batches of "
+            f"30 seeds in the same way. Over all its {30 * chance['config']['batches']} runs, the mean divided by the bound is between "
+            f"{low:.3f} and {high:.3f} ([results/quadratic_chance.json](results/quadratic_chance.json)).\n"
+        )
     return text + provenance("quadratic", record) + "\n" + table(header, rows) + "\n" + note
 
 
