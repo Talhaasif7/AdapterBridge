@@ -29,8 +29,8 @@ def main() -> None:
         loss[:, t + 1] = np.einsum("rmn,rmn->r", D, D)
     bound = loss[0, 0] * (1 - 1 / M) ** np.arange(T + 1)
     batches = loss.reshape(config["batches"], SEEDS, T + 1)
-    limit = bound + 3 * batches.std(1, ddof=1) / np.sqrt(SEEDS) + 1e-12
-    flagged = np.any(batches.mean(1) > limit, axis=1)
+    limit = bound * (1 + 1e-9) + 3 * batches.std(1, ddof=1) / np.sqrt(SEEDS)
+    flagged = np.any((batches.mean(1) > limit)[:, 1:], axis=1)
     ratio = loss.mean(0) / bound
     steps = [t for t in (1, 20, 50, 100) if t <= T]
     results = dict(share_of_batches_flagged=float(flagged.mean()), mean_over_bound={t: float(ratio[t]) for t in steps})

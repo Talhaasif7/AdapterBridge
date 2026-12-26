@@ -15,6 +15,7 @@ from torch import nn
 from adapterbridge.chain import Chain, ChainConfig
 
 M, N = 20, 10
+RESOLVED = 1e-20  # below this share of the first loss, double precision leaves mostly rounding noise
 
 
 def problem(condition: float) -> tuple[torch.Tensor, ...]:
@@ -49,6 +50,12 @@ def run(
     return losses
 
 
+def measured_rate(mean: np.ndarray) -> tuple[float, int]:
+    """The average factor per block, and the number of blocks it covers: those whose loss is still resolved."""
+    last = int(np.flatnonzero(mean > RESOLVED * mean[0])[-1])
+    return float((mean[last] / mean[0]) ** (1 / last)), last
+
+
 def main() -> None:
     args = parse_args(__doc__)
     torch.set_num_threads(1)
@@ -67,13 +74,16 @@ def main() -> None:
                 lam = p * r / M + (1 - p) * r / N
                 bound = runs[0, 0] * (1 - lam / condition) ** np.arange(T + 1)
                 mean, error = runs.mean(0), runs.std(0, ddof=1) / math.sqrt(len(runs))
+                factor, last = measured_rate(mean)
+                # From block 1: at block 0 both sides are the same number up to rounding.
+                exceeds = mean[1 : last + 1] > bound[1 : last + 1] * (1 + 1e-9) + 3 * error[1 : last + 1]
                 every = max(1, T // 30)
                 results.append(
                     dict(
                         condition=condition, r=r, p=p, lambda_min=lam,
-                        measured_factor_per_block=float((mean[-1] / mean[0]) ** (1 / T)),
+                        measured_factor_per_block=factor, blocks_measured=last,
                         bound_factor_per_block=1 - lam / condition,
-                        mean_exceeds_bound_by_3_standard_errors=bool(np.any(mean > bound + 3 * error + 1e-12)),
+                        mean_exceeds_bound_by_3_standard_errors=bool(exceeds.any()),
                         block=list(range(0, T + 1, every)),
                         mean_loss=mean[::every].tolist(), standard_error=error[::every].tolist(),
                         bound=bound[::every].tolist(),

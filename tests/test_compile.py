@@ -139,6 +139,9 @@ def test_tolerance_picks_the_smallest_rank_the_engine_supports(tmp_path):
         stepped = compile_chain(tmp_path / "chain", tmp_path / f"v{tol}", "vllm@0.36.0", tol=tol)
         assert stepped.rank == min(c for c in (1, 8, 16, 18) if c >= needed)
         assert stepped.worst_relative_frobenius_error <= tol
+    # A needed rank that is itself a supported choice must not be rounded up to the next one.
+    at_eight = compile_chain(tmp_path / "chain", tmp_path / "eight", "vllm@0.36.0", tol=float(errors[8]) * (1 + 1e-9))
+    assert errors[7] > errors[8] * (1 + 1e-9) and at_eight.rank == 8
 
 
 def test_tolerance_that_no_supported_rank_meets(tmp_path):

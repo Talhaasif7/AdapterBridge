@@ -34,6 +34,17 @@ def test_the_result_tables_match_the_raw_results():
     assert page == script.render(page), "run experiments/make_tables.py"
 
 
+def test_the_measured_rate_ignores_rounding_noise(monkeypatch):
+    np, _ = pytest.importorskip("numpy"), pytest.importorskip("torch")
+    monkeypatch.syspath_prepend(str(ROOT / "experiments"))
+    measured_rate = load_script(ROOT / "experiments/quadratic.py").measured_rate
+    losses = 80 * 0.5 ** np.arange(301.0)
+    for floor in (0.0, 1e-30):  # what rounding leaves once the loss is too small for double precision
+        noisy = np.where(losses > 1e-30, losses, floor)
+        assert measured_rate(noisy) == (pytest.approx(0.5, rel=1e-9), 66)
+    assert measured_rate(80 * 0.95 ** np.arange(301.0)) == (pytest.approx(0.95, rel=1e-9), 300)
+
+
 @pytest.mark.parametrize("page", PAGES, ids=lambda p: p.name)
 def test_relative_links_exist(page):
     for target in re.findall(r"\]\(([^)#\s]+)", page.read_text("utf-8")):

@@ -39,12 +39,25 @@ def quadratic() -> str:
         return text + "Not yet run.\n"
     rows = [
         [str(x["condition"]), str(x["r"]), str(x["p"]), f"{x['lambda_min']:.3f}", f"{x['measured_factor_per_block']:.4f}",
-         f"{x['bound_factor_per_block']:.4f}", "yes" if x["mean_exceeds_bound_by_3_standard_errors"] else "no"]
+         f"{x['bound_factor_per_block']:.4f}", str(x["blocks_measured"]), "yes" if x["mean_exceeds_bound_by_3_standard_errors"] else "no"]
         for x in record["results"]
     ]  # fmt: skip
-    header = ["L/μ", "r", "p", "λ_min", "measured factor per block", "bound", "mean above bound + 3 s.e.?"]
+    header = [
+        "L/μ",
+        "r",
+        "p",
+        "λ_min",
+        "measured factor per block",
+        "bound",
+        "blocks measured",
+        "mean above bound + 3 s.e.?",
+    ]
     seeds, blocks = len(record["config"]["seeds"]), record["config"]["blocks"]
-    note = f"Mean over {seeds} seeds, {blocks} blocks. A smaller factor is faster.\n\n![Quadratic](results/quadratic.png)\n"
+    note = (
+        f"Mean over {seeds} seeds, {blocks} blocks. A smaller factor is faster. The measured factor and the last column use only the blocks whose mean "
+        "loss is above 1e-20 of the first one: below that, double precision leaves mostly rounding noise.\n\n"
+        "![Quadratic](results/quadratic.png)\n"
+    )
     chance = load("quadratic_chance")
     if chance is not None:
         found = chance["results"]
